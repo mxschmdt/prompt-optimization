@@ -8,7 +8,10 @@ from pprint import pformat
 from textwrap import dedent, fill, indent
 from typing import Any, Callable
 
-run_directory = Path("runs/run-" + datetime.now().strftime("%Y-%m-%d %H-%M-%S"))
+current_directory = Path(__file__).resolve().parent
+run_directory = (
+    current_directory / f"runs/run-{datetime.now().strftime('%Y-%m-%d %H-%M-%S')}"
+)
 run_directory.mkdir(parents=True, exist_ok=False)
 logger = logging.getLogger("test-classifier")
 logger.setLevel(level=logging.DEBUG)
@@ -131,80 +134,3 @@ def load_snapshot(path: Path):
         snapshot["T"],
         snapshot["N"],
     )
-
-
-if __name__ == "__main__":
-    args = {
-        "P": [
-            [
-                "In this task, you are given sentences from movie reviews. The task is "
-                'to classify a sentence as "’positive’" if the sentiment of the '
-                'sentence is positive or as "’negative’" if the sentiment of the '
-                "sentence is negative. Return label only without any other text.",
-                "Your task is to identify and classify each given sentence based on "
-                "its sentiment, with positive sentences labeled as such and negative "
-                "sentences labeled as such. Please provide only the label for each "
-                "sentence without any additional text.",
-                "In this task, you are given sentences from movie reviews. The task is "
-                "to identify and classify each given sentence based on its sentiment, "
-                'with positive sentences labeled as "positive" and negative sentences '
-                'labeled as "negative". Please provide only the label for each '
-                "sentence without any additional text.\n",
-                "Your task is to identify and classify each given sentence based on "
-                'its sentiment, with positive sentences labeled as "positive" and '
-                'negative sentences labeled as "negative". Please provide only the '
-                "label for each sentence without any additional text. The given "
-                "sentences are from movie reviews.\n",
-            ],
-            [
-                "In this task, you are given sentences from movie reviews. The task is "
-                'to classify a sentence as "’positive’" if the sentiment of the '
-                'sentence is positive or as "’negative’" if the sentiment of the '
-                "sentence is negative. Return label only without any other text.",
-                "Your task is to identify and classify each given sentence based on "
-                'its sentiment, with positive sentences labeled as "positive" and '
-                'negative sentences labeled as "negative". Please provide only the '
-                "label for each sentence without any additional text. The given "
-                "sentences are from movie reviews.\n",
-                "Your task is to identify and classify each given sentence based on "
-                'its sentiment, with positive sentences labeled as "positive" and '
-                'negative sentences labeled as "negative". Please provide only the '
-                "label for each sentence without any additional text. The given "
-                "sentences are from movie reviews.\n",
-                "Your task is to identify and classify each given sentence based on "
-                'its sentiment, with positive sentences labeled as "positive" and '
-                'negative sentences labeled as "negative". Please provide only the '
-                "label for each sentence without any additional text. The given "
-                "sentences are from movie reviews.\n",
-            ],
-            [
-                "In this task, you are given sentences from movie reviews. The task is "
-                'to classify a sentence as "’positive’" if the sentiment of the '
-                'sentence is positive or as "’negative’" if the sentiment of the '
-                "sentence is negative. Return label only without any other text.",
-                "Your task is to identify and classify each given sentence based on "
-                'its sentiment, with positive sentences labeled as "positive" and '
-                'negative sentences labeled as "negative". Please provide only the '
-                "label for each sentence without any additional text. The given "
-                "sentences are from movie reviews.\n",
-            ],
-        ],
-        "S": [[0.94, 0.85, 0.86, 0.87], [0.94, 0.87, 0.9, 0.87], [0.94, 0.9]],
-        "T": 2,
-        "N": 2,
-        "family_tree": {
-            'In this task, you are given sentences from movie reviews. The task is to identify and classify each given sentence based on its sentiment, with positive sentences labeled as "positive" and negative sentences labeled as "negative". Please provide only the label for each sentence without any additional text.\n': (
-                'In this task, you are given sentences from movie reviews. The task is to classify a sentence as "’positive’" if the sentiment of the sentence is positive or as "’negative’" if the sentiment of the sentence is negative. Return label only without any other text.',
-                "Your task is to identify and classify each given sentence based on its sentiment, with positive sentences labeled as such and negative sentences labeled as such. Please provide only the label for each sentence without any additional text.",
-            ),
-            'Your task is to identify and classify each given sentence based on its sentiment, with positive sentences labeled as "positive" and negative sentences labeled as "negative". Please provide only the label for each sentence without any additional text. The given sentences are from movie reviews.\n': (
-                'Your task is to identify and classify each given sentence based on its sentiment, with positive sentences labeled as "positive" and negative sentences labeled as "negative". Please provide only the label for each sentence without any additional text. The given sentences are from movie reviews.\n',
-                'In this task, you are given sentences from movie reviews. The task is to classify a sentence as "’positive’" if the sentiment of the sentence is positive or as "’negative’" if the sentiment of the sentence is negative. Return label only without any other text.',
-            ),
-        },
-    }
-
-    save_snapshot(**args)
-    print(load_snapshot(run_directory / "snapshot.json"))
-
-# %%

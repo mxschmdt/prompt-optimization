@@ -1,4 +1,5 @@
 from functools import partial
+from pathlib import Path
 from typing import DefaultDict
 
 from datasets import Dataset, load_dataset
@@ -8,8 +9,9 @@ from tqdm import tqdm, trange
 
 from utils import log_calls, logger, save_genealogy, save_snapshot
 
+current_directory = Path(__file__).resolve().parent
 llm = Llama(
-    "./models/llama2/llama.cpp/models/llama-2-13b-chat.Q5_K_M.gguf",
+    str(current_directory / "models/llama-2-13b-chat.Q5_K_M.gguf"),
     chat_format="llama-2",
     verbose=False,
     n_gpu_layers=60,
