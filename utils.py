@@ -1,12 +1,14 @@
-# %%
 import logging
 from datetime import datetime
 from functools import wraps
+from hashlib import shake_256
 from inspect import getfullargspec
 from pathlib import Path
 from pprint import pformat
 from textwrap import dedent, fill, indent
 from typing import Any, Callable
+
+from graphviz import Digraph
 
 current_directory = Path(__file__).resolve().parent
 run_directory = (
@@ -74,8 +76,6 @@ class log_calls:
 
 @log_calls("Saving genealogy")
 def save_genealogy(family_tree, P, S, T):
-    from graphviz import Digraph
-
     dot = Digraph(comment="Genealogy")
     for t in range(T + 1):
         with dot.subgraph(name=f"cluster_{t}") as cluster:
@@ -102,7 +102,37 @@ def save_genealogy(family_tree, P, S, T):
                     parent = P[t - 1].index(P[t][n])
                     dot.edge(f"{t - 1},{parent}", f"{t},{n}", color="lightgrey")
 
-    dot.render(run_directory / "genealogy", view=True, engine="dot")
+    dot.render(run_directory / "genealogy", engine="dot")
+
+
+def save_family_tree_visualization(family_tree, P, S):
+    dot = Digraph(comment="Genealogy")
+    node_id = lambda prompt: shake_256(prompt.encode("utf-8")).hexdigest(5)
+    flatten = lambda l: [item for sublist in l for item in sublist]
+    all_prompts = set(P[0] + list(family_tree.keys()))
+    scores = {
+        prompt: score
+        for prompt, score in zip(
+            flatten(P),
+            flatten(S),
+        )
+    }
+    for prompt in all_prompts:
+        dot.node(
+            f"{node_id(prompt)}",
+            label=f"{fill(prompt)}\n Accuracy: {scores[prompt]}",
+        )
+    for prompt, parents in family_tree.items():
+        dot.edge(
+            f"{node_id(parents[0])}",
+            f"{node_id(prompt)}",
+        )
+        dot.edge(
+            f"{node_id(parents[1])}",
+            f"{node_id(prompt)}",
+        )
+
+    dot.render(run_directory / "family_tree", engine="dot")
 
 
 def save_snapshot(family_tree, P, S, T, N):

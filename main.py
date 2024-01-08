@@ -7,7 +7,13 @@ from llama_cpp import Llama
 from numpy.random import choice
 from tqdm import tqdm, trange
 
-from utils import log_calls, logger, save_genealogy, save_snapshot
+from utils import (
+    log_calls,
+    logger,
+    save_family_tree_visualization,
+    save_genealogy,
+    save_snapshot,
+)
 
 current_directory = Path(__file__).resolve().parent
 llm = Llama(
@@ -205,6 +211,7 @@ if __name__ == "__main__":
 
     save_snapshot(family_tree, P, S, T, N)
     save_genealogy(family_tree, P, S, T)
+    save_family_tree_visualization(family_tree, P, S)
     # Line 8: Return the best prompt, p∗, among the final population PT :
     # p∗ ← argmaxp∈PT f(p, D)
     p = max(range(N), key=lambda i: S[T][i])
