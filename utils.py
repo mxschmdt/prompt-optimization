@@ -26,14 +26,18 @@ logger.addHandler(file_handler)
 class log_calls:
     description: str
 
-    template = dedent(
+    prolog = dedent(
         """
     ----------------------------------------
     {description}
     {func_name}:
         \tArguments:
         {arguments}
-        \tResult:
+        """
+    )
+
+    epilog = dedent(
+        """\tResult:
         {result}
     ----------------------------------------
     """
@@ -47,13 +51,20 @@ class log_calls:
         @wraps(func)
         def wrapper(*args, **kwargs):
             arguments = self._get_named_arguments(func, *args, **kwargs)
-            result = func(*args, **kwargs)
             logger.log(
                 self.level,
-                self.template.format(
+                self.prolog.format(
                     description=self.description,
                     func_name=func.__name__,
                     arguments=indent(pformat(arguments), "\t"),
+                ),
+            )
+
+            result = func(*args, **kwargs)
+
+            logger.log(
+                self.level,
+                self.epilog.format(
                     result=indent(pformat(result), "\t"),
                 ),
             )
