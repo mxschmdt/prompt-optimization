@@ -99,13 +99,23 @@ def save_genealogy(family_tree, P, S, T):
                 if parents := family_tree.get(P[t][n]):
                     if parents[0] in P[t]:
                         parent1_index = P[t].index(parents[0])
-                    else:
+                    elif parents[0] in P[t - 1]:
                         parent1_index = P[t - 1].index(parents[0])
+                    else:
+                        logger.warning(
+                            f"Parent `{parents[0]}` not found neither P[{t}] nor P[{t - 1}]"
+                        )
+                        continue
 
                     if parents[1] in P[t]:
                         parent2_index = P[t].index(parents[1])
-                    else:
+                    elif parents[1] in P[t - 1]:
                         parent2_index = P[t - 1].index(parents[1])
+                    else:
+                        logger.warning(
+                            f"Parent `{parents[1]}` not found neither P[{t}] nor P[{t - 1}]"
+                        )
+                        continue
 
                     dot.edge(f"{t},{parent1_index}", f"{t},{n}")
                     dot.edge(f"{t},{parent2_index}", f"{t},{n}")
