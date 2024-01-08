@@ -50,7 +50,7 @@ Below is an instruction that describes a task. Write a response that paraphrases
 def evaluate_prompt(prompt: str, dataset: Dataset):
     sst2_labels = {"negative": 0, "positive": 1}
 
-    results = DefaultDict(int)
+    results: DefaultDict[str, int] = DefaultDict(int)
     dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
 
     for datum in dataset_iterator:
@@ -211,7 +211,7 @@ if __name__ == "__main__":
 
     save_snapshot(family_tree, P, S, T, N)
     save_genealogy(family_tree, P, S, T)
-    save_family_tree_visualization(family_tree, P, S)
+    save_family_tree_visualization(family_tree, P, S, T)
     # Line 8: Return the best prompt, p∗, among the final population PT :
     # p∗ ← argmaxp∈PT f(p, D)
     p = max(range(N), key=lambda i: S[T][i])

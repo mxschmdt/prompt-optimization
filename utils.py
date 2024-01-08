@@ -126,10 +126,11 @@ def save_genealogy(family_tree, P, S, T):
     dot.render(run_directory / "genealogy", engine="dot")
 
 
-def save_family_tree_visualization(family_tree, P, S):
+def save_family_tree_visualization(family_tree, P, S, T):
     dot = Digraph(comment="Genealogy")
     node_id = lambda prompt: shake_256(prompt.encode("utf-8")).hexdigest(5)
     flatten = lambda l: [item for sublist in l for item in sublist]
+    prompt_generations = lambda prompt: [str(t) for t in range(T) if prompt in P[t]]
     all_prompts = set(P[0] + list(family_tree.keys()))
     scores = {
         prompt: score
@@ -138,10 +139,21 @@ def save_family_tree_visualization(family_tree, P, S):
             flatten(S),
         )
     }
+    node_template = dedent(
+        """
+        {prompt}
+        ∈ P{{{prompt_generations}}}
+        Accuracy: {score}"""
+    )
     for prompt in all_prompts:
+        node_text = node_template.format(
+            prompt=fill(prompt),
+            prompt_generations=", ".join(prompt_generations(prompt)),
+            score=scores[prompt],
+        )
         dot.node(
             f"{node_id(prompt)}",
-            label=f"{fill(prompt)}\n Accuracy: {scores[prompt]}",
+            label=node_text,
         )
     for prompt, parents in family_tree.items():
         dot.edge(
