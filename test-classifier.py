@@ -1,0 +1,214 @@
+from functools import partial
+from typing import DefaultDict
+
+from datasets import Dataset, load_dataset
+from llama_cpp import Llama
+from numpy.random import choice
+from tqdm import tqdm, trange
+
+from utils import log_calls, logger, save_genealogy, save_snapshot
+
+llm = Llama(
+    "./models/llama2/llama.cpp/models/llama-2-13b-chat.Q5_K_M.gguf",
+    chat_format="llama-2",
+    verbose=False,
+    n_gpu_layers=60,
+    n_threads=8,
+    n_ctx=2048,
+)
+
+CLASSIFICATION_PROMPT = """
+Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
+
+### Instruction:
+{instruction}.
+
+### Input:
+{input}
+
+### Response:
+"""
+
+PARAPHRASE_PROMPT = """
+Below is an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction.
+
+### Instruction:
+{instruction}
+
+### Response:
+"""
+
+
+def evaluate_prompt(prompt: str, dataset: Dataset):
+    sst2_labels = {"negative": 0, "positive": 1}
+
+    results = DefaultDict(int)
+    dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
+
+    for datum in dataset_iterator:
+        response = llm.create_completion(
+            CLASSIFICATION_PROMPT.format(instruction=prompt, input=datum["text"]),
+        )
+        answer = response["choices"][0]["text"].lower()
+        answer_label = None
+        for label in sst2_labels.keys():
+            if label in answer:
+                answer_label = sst2_labels[label]
+                break
+        else:
+            logger.warning(f"Invalid answer: {answer}")
+            results["failed"] += 1
+            continue
+
+        classification_result = (
+            "incorrect" if answer_label != datum["label"] else "correct"
+        )
+        results[classification_result] += 1
+        dataset_iterator.set_postfix(results)
+
+    accuracy = results["correct"] / sum(results.values())
+    return accuracy
+
+
+@log_calls("Paraphrasing prompts")
+def paraphrase_prompts(prompt: str, n: int):
+    paraphrases = []
+    for _ in range(n):
+        response = llm.create_completion(
+            PARAPHRASE_PROMPT.format(instruction=prompt),
+            max_tokens=200,
+        )
+        paraphrase = response["choices"][0]["text"]
+        paraphrases.append(paraphrase)
+    return paraphrases
+
+
+@log_calls("Performing selection")
+def selection(prompts, scores):
+    # In GA, two parent solutions are normally selected based on the roulette wheel
+    # selection method according to the fitness value (Lipowski & Lipowska, 2012).
+    # Similar to this, we utilize the roulette wheel selection method to select
+    # two parent prompts in the current population according to the scores evaluated
+    # on development sets. Specifically, let si denote the performance score on the
+    # development set of the i-th prompt in the population, which contains a total
+    # of N prompts. The probability of selecting the i-th prompt as a parent can be expressed as
+    # pi = si / Σj=1->N sj.
+    selection_probabilities = [score / sum(scores) for score in scores]
+    return choice(prompts, size=2, replace=False, p=selection_probabilities)
+
+
+GA_PROMPT = """
+Please follow the instruction step-by-step to generate a better prompt.
+1. Cross over the following prompts and generate a new prompt:
+Prompt 1: {prompt1}
+Prompt 2:{prompt2}
+2. Mutate the prompt generated in Step 1 and generate a final prompt bracketed with <prompt> and </prompt>.
+<prompt>
+"""
+
+
+@log_calls("Performing prompt evolution")
+def evolution(prompt1: str, prompt2: str):
+    # Following the evolutionary operators in GA, a new candidate prompt is generated through
+    # a two-step process based on the selected two parents:
+    # 1) The parent prompts undergo crossover, resulting in a new prompt that
+    #   selectively combines components from both parents;
+    # 2) The newly generated prompt from the first step undergoes mutation,
+    #   in which random alterations are made to some of its content.
+    # Based on this two-step process, we design instructions, guiding LLMs to
+    # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
+    response = llm.create_completion(
+        GA_PROMPT.format(prompt1=prompt1, prompt2=prompt2),
+        max_tokens=None,
+        stop="</prompt>",
+    )
+    evolved_prompt_response = response["choices"][0]["text"]
+    evolved_prompt = evolved_prompt_response.split("</prompt>")[0]
+    return evolved_prompt
+
+
+@log_calls("Updating prompts")
+def update(prompts: list[str], scores: list[float], N: int):
+    # EVOPROMPT iteratively generates new candidate prompts and assesses each prompt
+    # using a development set, denoted as D, to obtain a score that quantifies the
+    # quality of the prompt. We consider a straightforward selection strategy.
+    # Specifically, at each iteration, EVOPROMPT based on GA produces N new prompts,
+    # which are combined with the current population of N prompts.
+    # The updated population is then selected by retaining the N prompts with the highest scores.
+    retained_prompts = []
+    retained_scores = []
+
+    for prompt, score in zip(prompts, scores):
+        if len(retained_prompts) < N:
+            retained_prompts.append(prompt)
+            retained_scores.append(score)
+        elif score > min(retained_scores):
+            min_index = retained_scores.index(min(retained_scores))
+            retained_prompts[min_index] = prompt
+            retained_scores[min_index] = score
+
+    return retained_prompts, retained_scores
+
+
+family_tree = {}
+if __name__ == "__main__":
+    # Algorithm 1 Discrete prompt optimization: EVOPROMPT
+
+    # Require:
+    # - Size of population
+    N = 10
+    # - Initial prompts P0 = {p1, p2, . . . , pN }
+    sst2_base_prompt = """In this task, you are given sentences from movie reviews. The task is to classify a sentence as "’positive’" if the sentiment of the sentence is positive or as "’negative’" if the sentiment of the sentence is negative. Return label only without any other text."""  #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
+    paraphrases = paraphrase_prompts(sst2_base_prompt, n=N - 1)
+    P = [[sst2_base_prompt] + paraphrases]
+
+    # - A dev set D
+    # The size of the development set is 200.
+    D = load_dataset("SetFit/sst2", split="validation[:200]")
+
+    # - fD(·) denotes the score of a prompt on the desired LLM evaluated on D
+    f_D = partial(evaluate_prompt, dataset=D)
+
+    # - a pre-defined number of iterations T
+    T = 10
+
+    # - carefully designed evolutionary operators to generate a new prompt Evo(·)
+
+    # Line 1: Initial evaluation scores: S0 ← {si = fD (pi )|i ∈ [1, N ]}
+    S = [[f_D(p) for p in P[0]]]
+
+    # Line 2:
+    for t in trange(1, T + 1, desc="T", leave=True):
+        # Line 3: Selection: select a certain number of prompts from current population as parent prompts
+        # pr1,...,prk ∼ Pt−1
+        for _ in trange(N, desc="N", leave=False):
+            pr1, pr2 = selection(P[t - 1], S[t - 1])
+
+            # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
+            # p′i ←Evo(pr1,...,prk)
+            p_i = evolution(pr1, pr2)
+            family_tree[p_i] = (pr1, pr2)
+
+            # Line 5: Evaluation
+            # s′_i ← f(p′i,D)
+            s_i = f_D(p_i)
+            P[t - 1].append(p_i)
+            S[t - 1].append(s_i)
+
+        # Line 6: Update based on the evaluation scores
+        # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
+        P_t, S_t = update(P[t - 1], S[t - 1], N)
+        P.append(P_t)
+        S.append(S_t)
+
+    save_snapshot(family_tree, P, S, T, N)
+    save_genealogy(family_tree, P, S, T)
+    # Line 8: Return the best prompt, p∗, among the final population PT :
+    # p∗ ← argmaxp∈PT f(p, D)
+    p = max(range(N), key=lambda i: S[T][i])
+    logger.info(f"Best prompt: {P[T][p]}")
+    print(P[p])
+
+    # We pick the prompt with the highest score on the development set and report its score on the testset.
+    test_D = load_dataset("SetFit/sst2", split="test")
+    evaluate_prompt(P[p], test_D)
