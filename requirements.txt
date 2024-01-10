@@ -3,3 +3,5 @@ datasets
 llama-cpp-python
 tqdm
 graphviz
+python-dotenv
+openai

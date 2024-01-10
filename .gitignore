@@ -1,3 +1,4 @@
 runs/**
 models/**
 **/__pycache__/**
+.env
