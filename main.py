@@ -284,7 +284,7 @@ def run_episode(evo_alg_str: str):
 
     save_snapshot(family_tree, P, S, T, N)
     save_genealogy(family_tree, P, S, T)
-    save_family_tree_visualization(family_tree, P, S, T)
+    save_family_tree_visualization(family_tree, P, S, T+1)
     # Line 8: Return the best prompt, p∗, among the final population PT :
     # p∗ ← argmaxp∈PT f(p, D)
     p = max(range(N), key=lambda i: S[T][i])
