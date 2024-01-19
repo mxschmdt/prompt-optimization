@@ -6,10 +6,10 @@ from datasets import Dataset, load_dataset
 from dotenv import load_dotenv
 from llama_cpp import Callable, Llama
 from numpy.random import choice
-from openai import OpenAI
 from tqdm import tqdm, trange
 
 from cli import argument_parser
+from models import Llama2, OpenAI
 from utils import (
     log_calls,
     logger,
@@ -17,20 +17,12 @@ from utils import (
     save_genealogy,
     save_snapshot,
 )
+# whether to use chat model for LLM or not
+USE_CHAT: bool = False
 
 load_dotenv()
 
 current_directory = Path(__file__).resolve().parent
-llama = Llama(
-    str(current_directory / "models/llama-2-13b-chat.Q5_K_M.gguf"),
-    chat_format="llama-2",
-    verbose=False,
-    n_gpu_layers=60,
-    n_threads=8,
-    n_ctx=4096,
-)
-
-llm: get_type_hints(llama.create_chat_completion)
 
 CLASSIFICATION_PROMPT = """
 Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
@@ -55,6 +47,7 @@ Below is an instruction that describes a task. Write a response that paraphrases
 """
 
 
+@log_calls("Evaluating dataset")
 def evaluate_prompt(prompt: str, dataset: Dataset):
     sst2_labels = {"negative": 0, "positive": 1}
 
@@ -62,17 +55,10 @@ def evaluate_prompt(prompt: str, dataset: Dataset):
     dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
 
     for datum in dataset_iterator:
-        response = llama.create_chat_completion(
-            messages=[
-                {
-                    "role": "user",
-                    "content": CLASSIFICATION_PROMPT.format(
-                        instruction=prompt, input=datum["text"]
-                    ),
-                }
-            ],
+        response = evaluation_model(
+            prompt=CLASSIFICATION_PROMPT.format(instruction=prompt, input=datum["text"])
         )
-        answer = response["choices"][0]["message"]["content"].lower()
+        answer = response.lower()
         answer_label = None
         for label in sst2_labels.keys():
             if label in answer:
@@ -97,15 +83,8 @@ def evaluate_prompt(prompt: str, dataset: Dataset):
 def paraphrase_prompts(prompt: str, n: int):
     paraphrases = []
     for _ in range(n):
-        paraphrase = llm(
-            messages=[
-                {
-                    "role": "user",
-                    "content": PARAPHRASE_PROMPT.format(instruction=prompt),
-                }
-            ],
-            stop="</prompt>",
-            max_tokens=200,
+        paraphrase = evolution_model(
+            prompt=PARAPHRASE_PROMPT.format(instruction=prompt)
         )
         paraphrases.append(paraphrase)
     return paraphrases
@@ -146,6 +125,7 @@ Prompt 3: {prompt3}
 Basic Prompt: {basic_prompt}
 """
 
+
 @log_calls("Performing prompt evolution using GA")
 def evolution_ga(prompt1: str, prompt2: str):
     # Following the evolutionary operators in GA, a new candidate prompt is generated through
@@ -156,15 +136,8 @@ def evolution_ga(prompt1: str, prompt2: str):
     #   in which random alterations are made to some of its content.
     # Based on this two-step process, we design instructions, guiding LLMs to
     # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
-    evolved_prompt = llm(
-        messages=[
-            {
-                "role": "user",
-                "content": GA_PROMPT.format(prompt1=prompt1, prompt2=prompt2),
-            }
-        ],
-        max_tokens=None,
-        stop="</prompt>",
+    evolved_prompt = evolution_model(
+        prompt=GA_PROMPT.format(prompt1=prompt1, prompt2=prompt2)
     )
     if "<prompt>" in evolved_prompt:
         evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
@@ -174,20 +147,13 @@ def evolution_ga(prompt1: str, prompt2: str):
 @log_calls("Performing prompt evolution using DE")
 def evolution_de(prompt1: str, prompt2: str, basic_prompt: str, best_prompt: str):
     # TODO add comment from paper
-    evolved_prompt = llm(
-        messages=[
-            {
-                "role": "user",
-                "content": DE_PROMPT.format(
-                    prompt1=prompt1,
-                    prompt2=prompt2,
-                    prompt3=best_prompt,
-                    basic_prompt=basic_prompt,
-                ),
-            }
-        ],
-        max_tokens=None,
-        stop="</prompt>",
+    evolved_prompt = evolution_model(
+        prompt=DE_PROMPT.format(
+            prompt1=prompt1,
+            prompt2=prompt2,
+            prompt3=best_prompt,
+            basic_prompt=basic_prompt,
+        )
     )
     if "<prompt>" in evolved_prompt:
         evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
@@ -226,7 +192,11 @@ def run_episode(evo_alg_str: str):
     # - Initial prompts P0 = {p1, p2, . . . , pN }
     sst2_base_prompt = """In this task, you are given sentences from movie reviews. The task is to classify a sentence as "’positive’" if the sentiment of the sentence is positive or as "’negative’" if the sentiment of the sentence is negative. Return label only without any other text."""  #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
     paraphrases = paraphrase_prompts(sst2_base_prompt, n=N - 1)
-    P = [[sst2_base_prompt] + paraphrases]
+    # the current population
+    population = [sst2_base_prompt] + paraphrases
+
+    # P keeps track of prompts and its generations
+    P = [population]
 
     # - A dev set D
     # The size of the development set is 200.
@@ -241,7 +211,17 @@ def run_episode(evo_alg_str: str):
     # - carefully designed evolutionary operators to generate a new prompt Evo(·)
 
     # Line 1: Initial evaluation scores: S0 ← {si = fD (pi )|i ∈ [1, N ]}
-    S = [[f_D(p) for p in P[0]]]
+    # the current population's scores
+    population_scores = [f_D(p) for p in P[0]]
+    # S keeps track of scores
+    S = [population_scores]
+
+    # add initial prompts to family tree
+    for prompt, score in zip(P[0], S[0]):
+        # None marks that there is no parent
+        family_tree[prompt] = None
+
+    # evolution = EvolutionGA(num_evolutions=N)
 
     # Line 2:
     for t in trange(1, T + 1, desc="T", leave=True):
@@ -249,53 +229,58 @@ def run_episode(evo_alg_str: str):
         # pr1,...,prk ∼ Pt−1
         if evo_alg_str == "de":
             # DE needs best prompt for evolution
-            best_prompt_current_evolution = max(range(N), key=lambda i: S[t - 1][i])
+            best_prompt_current_evolution = max(
+                range(N), key=lambda i: population_scores[i]
+            )
 
-        # keep track of evolutions of current iteration
-        new_evolutions = []
-        new_evolutions_scores = []
+        # start new generation
+        P.append([])
+        S.append([])
+
         for i in trange(N, desc="N", leave=False):
             # for both GA and DE we start with two parent prompts
-            pr1, pr2 = selection(P[t - 1], S[t - 1])
+            pr1, pr2 = selection(population, population_scores)
 
             # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
             # p′i ←Evo(pr1,...,prk)
             if evo_alg_str == "ga":
                 p_i = evolution_ga(pr1, pr2)
             elif evo_alg_str == "de":
-                p_i = evolution_de(pr1, pr2, P[t - 1][i], best_prompt_current_evolution)
-
-            family_tree[p_i] = pr1, pr2
+                p_i = evolution_de(
+                    pr1, pr2, population[i], best_prompt_current_evolution
+                )
 
             # Line 5: Evaluation
             # s′_i ← f(p′i,D)
             s_i = f_D(p_i)
-            if evo_alg_str == "ga":
-                # for GA we consider all evolutions and select best afterward
-                new_evolutions.append(p_i)
-                new_evolutions_scores.append(s_i)
-            elif evo_alg_str == "de":
-                # for DE we keep the evolved prompt if it is better than the basic prompt, and use the basic prompt otherwise
-                if s_i > S[t - 1][i]:
-                    new_evolutions.append(p_i)
-                    new_evolutions_scores.append(s_i)
-                else:
-                    new_evolutions.append(P[t - 1][i])
-                    new_evolutions_scores.append(S[t - 1][i])
+
+            P[t].append(p_i)
+            S[t].append(s_i)
+
+            # keep track of genealogy with score
+            family_tree[p_i] = (pr1, pr2)
 
         # Line 6: Update based on the evaluation scores
         # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
         if evo_alg_str == "ga":
             # GA keeps N best prompts from current population and evolutions
-            P_t, S_t = update(
-                P[t - 1] + new_evolutions, S[t - 1] + new_evolutions_scores, N
+            population, population_scores = update(
+                population + P[t], population_scores + S[t], N
             )
         elif evo_alg_str == "de":
-            # DE only keeps evolved or basic prompt in each step, whichever is better
-            P_t, S_t = new_evolutions, new_evolutions_scores
-
-        P.append(P_t)
-        S.append(S_t)
+            # for DE we keep the evolved prompt if it is better than the basic prompt, and use the basic prompt otherwise
+            population, population_scores = list(
+                zip(
+                    [
+                        new_prompt
+                        if new_prompt_score > current_prompt_score
+                        else current_prompt
+                        for current_prompt, current_prompt_score, new_prompt, new_prompt_score in zip(
+                            population, population_scores, P[t], S[t]
+                        )
+                    ]
+                )
+            )
 
     save_snapshot(family_tree, P, S, T, N)
     save_genealogy(family_tree, P, S, T)
@@ -313,25 +298,29 @@ def run_episode(evo_alg_str: str):
 family_tree = {}
 if __name__ == "__main__":
     options = argument_parser.parse_args()
+
+    # set up evolution model
     match options.evolution_engine:
         case "llama2":
             logger.info("Using Llama2 client as the evolution engine")
-            llm = lambda *args, **kwargs: llama.create_chat_completion(
-                *args,
-                **kwargs,
-            )["choices"][0]["message"]["content"]
+            evolution_model = Llama2(
+                str(current_directory / "models/llama-2-13b-chat.Q5_K_M.gguf"),
+                chat=USE_CHAT,
+            )
 
         case "openai":
             logger.info("Using OpenAI client as the evolution engine")
-            openai_client = OpenAI()
-            llm = (
-                lambda *args, **kwargs: openai_client.chat.completions.create(
-                    model="gpt-3.5-turbo",
-                    *args,
-                    **kwargs,
-                )
-                .choices[0]
-                .message.content
+            evolution_model = OpenAI("gpt-3.5-turbo", chat=USE_CHAT)
+
+    # set up evaluation model
+    # NOTE currenty we always stick to Llama2 as evaluation model
+    match options.evolution_engine:
+        case "llama2":
+            evaluation_model = evolution_model
+        case "openai":
+            evaluation_model = Llama2(
+                str(current_directory / "models/llama-2-13b-chat.Q5_K_M.gguf"),
+                chat=USE_CHAT,
             )
 
     run_episode(evo_alg_str=options.evolution_algorithm)

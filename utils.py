@@ -1,8 +1,8 @@
+import inspect
 import logging
 from datetime import datetime
 from functools import wraps
 from hashlib import shake_256
-from inspect import getfullargspec
 from pathlib import Path
 from pprint import pformat
 from textwrap import dedent, fill, indent
@@ -73,14 +73,19 @@ class log_calls:
         return wrapper
 
     def _get_named_arguments(self, func: Callable[..., Any], *args, **kwargs):
-        arg_spec = getfullargspec(func)
+        signature = inspect.signature(func)
         arguments = {}
-        for argument_name in arg_spec.args:
-            argument_index = arg_spec.args.index(argument_name)
-            try:
+        for argument_index, (argument_name, argument) in enumerate(signature.parameters.items()):
+            if argument_index < len(args):
+                # argument_name is from args
                 value = args[argument_index]
-            except IndexError:
+            elif argument_name in kwargs:
+                # argument_name is from kwargs
                 value = kwargs[argument_name]
+            else:
+                # argument_name is from defaults
+                value = argument.default
+
             arguments[argument_name] = value
         return arguments
 
@@ -131,7 +136,6 @@ def save_family_tree_visualization(family_tree, P, S, T):
     node_id = lambda prompt: shake_256(prompt.encode("utf-8")).hexdigest(5)
     flatten = lambda l: [item for sublist in l for item in sublist]
     prompt_generations = lambda prompt: [str(t) for t in range(T) if prompt in P[t]]
-    all_prompts = set(P[0] + list(family_tree.keys()))
     scores = {
         prompt: score
         for prompt, score in zip(
@@ -145,7 +149,7 @@ def save_family_tree_visualization(family_tree, P, S, T):
         ∈ P{{{prompt_generations}}}
         Accuracy: {score}"""
     )
-    for prompt in all_prompts:
+    for prompt in family_tree:
         node_text = node_template.format(
             prompt=fill(prompt),
             prompt_generations=", ".join(prompt_generations(prompt)),
@@ -156,14 +160,16 @@ def save_family_tree_visualization(family_tree, P, S, T):
             label=node_text,
         )
     for prompt, parents in family_tree.items():
-        dot.edge(
-            f"{node_id(parents[0])}",
-            f"{node_id(prompt)}",
-        )
-        dot.edge(
-            f"{node_id(parents[1])}",
-            f"{node_id(prompt)}",
-        )
+        if parents is not None:
+            # TODO consider more than 2 parents?
+            dot.edge(
+                f"{node_id(parents[0])}",
+                f"{node_id(prompt)}",
+            )
+            dot.edge(
+                f"{node_id(parents[1])}",
+                f"{node_id(prompt)}",
+            )
 
     dot.render(run_directory / "family_tree", engine="dot")
 
