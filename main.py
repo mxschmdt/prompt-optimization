@@ -291,8 +291,8 @@ def run_episode(evo_alg_str: str):
     save_family_tree_visualization(family_tree, P, S, T + 1)
     # Line 8: Return the best prompt, p∗, among the final population PT :
     # p∗ ← argmaxp∈PT f(p, D)
-    p = max(range(N), key=lambda i: S[T][i])
-    logger.info(f"Best prompt: {P[T][p]}")
+    p = max(range(N), key=lambda i: population_scores[i])
+    logger.info(f"Best prompt: {population[p]}")
 
     # We pick the prompt with the highest score on the development set and report its score on the testset.
     test_D = load_dataset("SetFit/sst2", split="test")
