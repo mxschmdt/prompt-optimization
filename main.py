@@ -233,9 +233,9 @@ def run_episode(evo_alg_str: str):
         # pr1,...,prk ∼ Pt−1
         if evo_alg_str == "de":
             # DE needs best prompt for evolution
-            best_prompt_current_evolution = max(
-                range(N), key=lambda i: population_scores[i]
-            )
+            best_prompt_current_evolution = population[
+                max(range(N), key=lambda i: population_scores[i])
+            ]
 
         # start new generation
         P.append([])
