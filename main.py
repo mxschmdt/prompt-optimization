@@ -100,7 +100,11 @@ def selection(prompts, scores):
     # development set of the i-th prompt in the population, which contains a total
     # of N prompts. The probability of selecting the i-th prompt as a parent can be expressed as
     # pi = si / Σj=1->N sj.
-    selection_probabilities = [score / sum(scores) for score in scores]
+    if sum(scores) == 0:
+        # sum of scores is 0 ==> each score is 0, draw with equal probability
+        selection_probabilities = len(scores) * [1 / len(scores)]
+    else:
+        selection_probabilities = [score / sum(scores) for score in scores]
     return choice(prompts, size=2, replace=False, p=selection_probabilities)
 
 
