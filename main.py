@@ -11,6 +11,7 @@ from tqdm import tqdm, trange
 from cli import argument_parser
 from models import Llama2, OpenAI
 from utils import (
+    Prompt,
     log_calls,
     logger,
     save_family_tree_visualization,
@@ -196,11 +197,8 @@ def run_episode(evo_alg_str: str):
     # - Initial prompts P0 = {p1, p2, . . . , pN }
     sst2_base_prompt = """In this task, you are given sentences from movie reviews. The task is to classify a sentence as "’positive’" if the sentiment of the sentence is positive or as "’negative’" if the sentiment of the sentence is negative. Return label only without any other text."""  #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
     paraphrases = paraphrase_prompts(sst2_base_prompt, n=N - 1)
-    # the current population
-    population = [sst2_base_prompt] + paraphrases
-
-    # P keeps track of prompts and its generations
-    P = [population]
+    # the initial population
+    initial_population = [sst2_base_prompt] + paraphrases
 
     # - A dev set D
     # The size of the development set is 200.
@@ -216,14 +214,22 @@ def run_episode(evo_alg_str: str):
 
     # Line 1: Initial evaluation scores: S0 ← {si = fD (pi )|i ∈ [1, N ]}
     # the current population's scores
-    population_scores = [f_D(p) for p in P[0]]
+    population_scores = [f_D(p) for p in initial_population]
     # S keeps track of scores
     S = [population_scores]
 
+    # P keeps track of prompts and its generations
+    # converting prompts to Prompt object
+    P = [
+        [
+            Prompt(p, score=score, gen=0, meta={"idx": idx})
+            for idx, (p, score) in enumerate(zip(initial_population, population_scores))
+        ]
+    ]
+
     # add initial prompts to family tree
-    for prompt, score in zip(P[0], S[0]):
-        # None marks that there is no parent
-        family_tree[prompt] = None
+    # None marks that there is no parent
+    family_tree = [(prompt, None) for prompt in P[0]]
 
     # evolution = EvolutionGA(num_evolutions=N)
 
@@ -233,46 +239,51 @@ def run_episode(evo_alg_str: str):
         # pr1,...,prk ∼ Pt−1
         if evo_alg_str == "de":
             # DE needs best prompt for evolution
-            best_prompt_current_evolution = population[
-                max(range(N), key=lambda i: population_scores[i])
+            best_prompt_current_evolution = P[t - 1][
+                max(range(N), key=lambda i: S[t - 1][i])
             ]
 
-        # start new generation
-        P.append([])
-        S.append([])
+        new_evolutions = []
+        new_evolutions_scores = []
 
         for i in trange(N, desc="N", leave=False):
             # for both GA and DE we start with two parent prompts
-            pr1, pr2 = selection(population, population_scores)
+            pr1, pr2 = selection(P[t - 1], S[t - 1])
 
             # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
             # p′i ←Evo(pr1,...,prk)
             if evo_alg_str == "ga":
                 p_i = evolution_ga(pr1, pr2)
             elif evo_alg_str == "de":
-                p_i = evolution_de(
-                    pr1, pr2, population[i], best_prompt_current_evolution
-                )
+                p_i = evolution_de(pr1, pr2, P[t - 1][i], best_prompt_current_evolution)
 
             # Line 5: Evaluation
             # s′_i ← f(p′i,D)
             s_i = f_D(p_i)
 
-            P[t].append(p_i)
-            S[t].append(s_i)
+            evolved_prompt = Prompt(content=p_i, score=s_i, gen=t, meta={"idx": i})
 
-            # keep track of genealogy with score
-            family_tree[p_i] = (pr1, pr2)
+            # keep track of genealogy
+            family_tree.append((evolved_prompt, (pr1, pr2)))
+
+            new_evolutions.append(evolved_prompt)
+            new_evolutions_scores.append(s_i)
 
         # Line 6: Update based on the evaluation scores
         # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
         if evo_alg_str == "ga":
             # GA keeps N best prompts from current population and evolutions
             population, population_scores = update(
-                population + P[t], population_scores + S[t], N
+                new_evolutions + P[t - 1], new_evolutions_scores + S[t - 1], N
             )
         elif evo_alg_str == "de":
             # for DE we keep the evolved prompt if it is better than the basic prompt, and use the basic prompt otherwise
+            assert (
+                len(P[t - 1])
+                == len(S[t - 1])
+                == len(new_evolutions)
+                == len(new_evolutions_scores)
+            )
             population, population_scores = list(
                 zip(
                     *[
@@ -280,15 +291,19 @@ def run_episode(evo_alg_str: str):
                         if new_prompt_score > current_prompt_score
                         else (current_prompt, current_prompt_score)
                         for current_prompt, current_prompt_score, new_prompt, new_prompt_score in zip(
-                            population, population_scores, P[t], S[t]
+                            P[t - 1], S[t - 1], new_evolutions, new_evolutions_scores
                         )
                     ]
                 )
             )
 
+        # store new generation
+        P.append(population)
+        S.append(population_scores)
+
     save_snapshot(family_tree, P, S, T, N)
-    save_genealogy(family_tree, P, S, T)
-    save_family_tree_visualization(family_tree, P, S, T + 1)
+    save_genealogy(family_tree, P, S)
+    save_family_tree_visualization(family_tree, P, S)
     # Line 8: Return the best prompt, p∗, among the final population PT :
     # p∗ ← argmaxp∈PT f(p, D)
     p = max(range(N), key=lambda i: population_scores[i])

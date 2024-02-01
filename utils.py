@@ -1,4 +1,6 @@
+from dataclasses import dataclass, field
 import inspect
+import json
 import logging
 from datetime import datetime
 from functools import wraps
@@ -75,7 +77,9 @@ class log_calls:
     def _get_named_arguments(self, func: Callable[..., Any], *args, **kwargs):
         signature = inspect.signature(func)
         arguments = {}
-        for argument_index, (argument_name, argument) in enumerate(signature.parameters.items()):
+        for argument_index, (argument_name, argument) in enumerate(
+            signature.parameters.items()
+        ):
             if argument_index < len(args):
                 # argument_name is from args
                 value = args[argument_index]
@@ -90,76 +94,80 @@ class log_calls:
         return arguments
 
 
+@dataclass(frozen=True)
+class Prompt:
+    content: str
+    score: float
+    gen: int
+    meta: dict = field(default_factory=dict)
+
+    def __str__(self) -> str:
+        return self.content
+
+    def __hash__(self) -> int:
+        return (
+            hash(self.content)
+            + hash(self.score)
+            + hash(self.gen)
+            + hash(frozenset(self.meta.items()))
+        )
+
+
+class PromptEncoder(json.JSONEncoder):
+    def default(self, obj):
+        if isinstance(obj, Prompt):
+            return obj.__dict__
+        return json.JSONEncoder.default(self, obj)
+
+
 @log_calls("Saving genealogy")
-def save_genealogy(family_tree, P, S, T):
+def save_genealogy(family_tree, P, S):
+    node_id = lambda prompt: hash(prompt)
     dot = Digraph(comment="Genealogy")
-    for t in range(T + 1):
+    for t in range(len(P)):
         with dot.subgraph(name=f"cluster_{t}") as cluster:
             cluster.attr(
                 label=f"Generation {t}",
                 color="lightgrey",
             )
-            for n in range(len(P[t])):
-                cluster.node(f"{t},{n}", label=f"{fill(P[t][n])}\nAccuracy: {S[t][n]}")
-                if parents := family_tree.get(P[t][n]):
-                    if parents[0] in P[t]:
-                        parent1_index = P[t].index(parents[0])
-                    elif parents[0] in P[t - 1]:
-                        parent1_index = P[t - 1].index(parents[0])
-                    else:
-                        logger.warning(
-                            f"Parent `{parents[0]}` not found neither P[{t}] nor P[{t - 1}]"
-                        )
-                        continue
-
-                    if parents[1] in P[t]:
-                        parent2_index = P[t].index(parents[1])
-                    elif parents[1] in P[t - 1]:
-                        parent2_index = P[t - 1].index(parents[1])
-                    else:
-                        logger.warning(
-                            f"Parent `{parents[1]}` not found neither P[{t}] nor P[{t - 1}]"
-                        )
-                        continue
-
-                    dot.edge(f"{t},{parent1_index}", f"{t},{n}")
-                    dot.edge(f"{t},{parent2_index}", f"{t},{n}")
-                if t > 0 and P[t][n] in P[t - 1]:
-                    parent = P[t - 1].index(P[t][n])
-                    dot.edge(f"{t - 1},{parent}", f"{t},{n}", color="lightgrey")
+            for prompt, parents in family_tree:
+                if prompt.gen != t:
+                    continue
+                cluster.node(
+                    f"{node_id(prompt)}",
+                    label=f"{fill(str(prompt))}\nAccuracy: {prompt.score}",
+                )
+                if parents is not None:
+                    parent_1, parent_2 = parents
+                    dot.edge(f"{node_id(parent_1)}", f"{node_id(prompt)}")
+                    dot.edge(f"{node_id(parent_2)}", f"{node_id(prompt)}")
 
     dot.render(run_directory / "genealogy", engine="dot")
 
 
-def save_family_tree_visualization(family_tree, P, S, T):
+def save_family_tree_visualization(family_tree, P, S):
     dot = Digraph(comment="Genealogy")
-    node_id = lambda prompt: shake_256(prompt.encode("utf-8")).hexdigest(5)
-    flatten = lambda l: [item for sublist in l for item in sublist]
-    prompt_generations = lambda prompt: [str(t) for t in range(T) if prompt in P[t]]
-    scores = {
-        prompt: score
-        for prompt, score in zip(
-            flatten(P),
-            flatten(S),
-        )
-    }
+    node_id = lambda prompt: hash(prompt)
+    prompt_generations = lambda prompt: [
+        str(t) for t in range(len(P)) if prompt in P[t]
+    ]
     node_template = dedent(
         """
         {prompt}
         ∈ P{{{prompt_generations}}}
         Accuracy: {score}"""
     )
-    for prompt in family_tree:
+    for prompt, parents in family_tree:
         node_text = node_template.format(
-            prompt=fill(prompt),
+            prompt=fill(str(prompt)),
             prompt_generations=", ".join(prompt_generations(prompt)),
-            score=scores[prompt],
+            score=prompt.score,
         )
         dot.node(
             f"{node_id(prompt)}",
             label=node_text,
         )
-    for prompt, parents in family_tree.items():
+    for prompt, parents in family_tree:
         if parents is not None:
             # TODO consider more than 2 parents?
             dot.edge(
@@ -188,6 +196,7 @@ def save_snapshot(family_tree, P, S, T, N):
             },
             f,
             indent=4,
+            cls=PromptEncoder,
         )
 
 
