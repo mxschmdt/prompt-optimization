@@ -8,6 +8,7 @@ argument_parser.add_argument(
 argument_parser.add_argument(
     "--evolution-algorithm", "-a", type=str, choices=["ga", "de"], default="ga"
 )
+argument_parser.add_argument("--model-path", "-m", type=str, required=True)
 argument_parser.add_argument(
-    "--model-path", "-m", type=str, required=True
+    "--task", "-t", type=str, required=True, choices=["sa", "qa"]
 )

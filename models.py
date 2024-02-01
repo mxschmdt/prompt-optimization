@@ -2,17 +2,18 @@ from abc import abstractmethod
 from pathlib import Path
 from typing import Any
 
-# TODO support for other libraries?
 from llama_cpp import Llama
 import openai
+
+from utils import log_calls
 
 
 current_directory = Path(__file__).resolve().parent
 
 
 class Llama2:
-    """Loads and queries a Llama2 model.
-    """    
+    """Loads and queries a Llama2 model."""
+
     def __init__(
         self,
         model_path: str,
@@ -38,6 +39,7 @@ class Llama2:
             **kwargs,
         )
 
+    # @log_calls("Running Llama model")
     def __call__(
         self,
         prompt: str,
@@ -69,8 +71,8 @@ class Llama2:
 
 
 class OpenAI:
-    """Loads and queries an OpenAI model.
-    """   
+    """Loads and queries an OpenAI model."""
+
     def __init__(
         self, model: str, chat: bool = False, verbose: bool = False, **kwargs
     ) -> None:
@@ -122,4 +124,3 @@ class OpenAI:
                 .choices[0]
                 .message.content
             )
-        

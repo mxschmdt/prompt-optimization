@@ -1,14 +1,16 @@
+from functools import lru_cache
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import DefaultDict, get_type_hints
 
 from datasets import Dataset, load_dataset
+from evaluate import load as load_metric
 from dotenv import load_dotenv
-from llama_cpp import Callable, Llama
 from numpy.random import choice
-from tqdm import tqdm, trange
+from tqdm import trange
 
 from cli import argument_parser
+from task import QuestionAnswering, SentimentAnalysis
 from models import Llama2, OpenAI
 from utils import (
     Prompt,
@@ -25,18 +27,6 @@ load_dotenv()
 
 current_directory = Path(__file__).resolve().parent
 
-CLASSIFICATION_PROMPT = """
-Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
-
-### Instruction:
-{instruction}.
-
-### Input:
-{input}
-
-### Response:
-"""
-
 PARAPHRASE_PROMPT = """
 Below is an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>.
 
@@ -46,38 +36,6 @@ Below is an instruction that describes a task. Write a response that paraphrases
 ### Response:
 <prompt>
 """
-
-
-@log_calls("Evaluating dataset")
-def evaluate_prompt(prompt: str, dataset: Dataset):
-    sst2_labels = {"negative": 0, "positive": 1}
-
-    results: DefaultDict[str, int] = DefaultDict(int)
-    dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
-
-    for datum in dataset_iterator:
-        response = evaluation_model(
-            prompt=CLASSIFICATION_PROMPT.format(instruction=prompt, input=datum["text"])
-        )
-        answer = response.lower()
-        answer_label = None
-        for label in sst2_labels.keys():
-            if label in answer:
-                answer_label = sst2_labels[label]
-                break
-        else:
-            logger.warning(f"Invalid answer: {answer}")
-            results["failed"] += 1
-            continue
-
-        classification_result = (
-            "incorrect" if answer_label != datum["label"] else "correct"
-        )
-        results[classification_result] += 1
-        dataset_iterator.set_postfix(results)
-
-    accuracy = results["correct"] / sum(results.values())
-    return accuracy
 
 
 @log_calls("Paraphrasing prompts")
@@ -195,17 +153,12 @@ def run_episode(evo_alg_str: str):
     # - Size of population
     N = 10
     # - Initial prompts P0 = {p1, p2, . . . , pN }
-    sst2_base_prompt = """In this task, you are given sentences from movie reviews. The task is to classify a sentence as "’positive’" if the sentiment of the sentence is positive or as "’negative’" if the sentiment of the sentence is negative. Return label only without any other text."""  #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-    paraphrases = paraphrase_prompts(sst2_base_prompt, n=N - 1)
+    paraphrases = paraphrase_prompts(task.base_prompt, n=N - 1)
     # the initial population
-    initial_population = [sst2_base_prompt] + paraphrases
-
-    # - A dev set D
-    # The size of the development set is 200.
-    D = load_dataset("SetFit/sst2", split="validation[:200]")
+    initial_population = [task.base_prompt] + paraphrases
 
     # - fD(·) denotes the score of a prompt on the desired LLM evaluated on D
-    f_D = lru_cache(maxsize=None)(partial(evaluate_prompt, dataset=D))
+    f_D = lru_cache(maxsize=None)(task.evaluate_validation)
 
     # - a pre-defined number of iterations T
     T = 10
@@ -310,11 +263,9 @@ def run_episode(evo_alg_str: str):
     logger.info(f"Best prompt: {population[p]}")
 
     # We pick the prompt with the highest score on the development set and report its score on the testset.
-    test_D = load_dataset("SetFit/sst2", split="test")
-    evaluate_prompt(P[p], test_D)
+    task.evaluate_test(P[p])
 
 
-family_tree = {}
 if __name__ == "__main__":
     options = argument_parser.parse_args()
 
@@ -340,6 +291,28 @@ if __name__ == "__main__":
             evaluation_model = Llama2(
                 model_path=options.model_path,
                 chat=USE_CHAT,
+            )
+
+    match options.task:
+        case "sa":
+            task = SentimentAnalysis(
+                evaluation_model,
+                "SetFit/sst2",
+                "SetFit/sst2",
+                validation_split="validation",
+                test_split="test",
+            )
+        case "qa":
+            task = QuestionAnswering(
+                evaluation_model,
+                "squad",
+                "squad",
+                validation_split=f"train[:{5 if DEBUG else 200}]",
+                test_split="validation[:20]" if DEBUG else "validation",
+            )
+        case _:
+            raise ValueError(
+                f"Task {options.task} does not exist. Choose from 'sa', 'qa'."
             )
 
     run_episode(evo_alg_str=options.evolution_algorithm)

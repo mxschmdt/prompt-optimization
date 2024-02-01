@@ -1,5 +1,6 @@
 numpy
 datasets
+evaluate
 llama-cpp-python
 tqdm
 graphviz
