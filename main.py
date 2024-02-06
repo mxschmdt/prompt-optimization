@@ -267,15 +267,16 @@ def run_episode(evo_alg_str: str, debug: bool = False):
         S.append(population_scores)
 
     save_snapshot(family_tree, P, S, T, N)
-    save_genealogy(family_tree, P, S)
-    save_family_tree_visualization(family_tree, P, S)
+    save_genealogy(family_tree, P, metric_name=task.metric_name)
+    save_family_tree_visualization(family_tree, P, metric_name=task.metric_name)
     # Line 8: Return the best prompt, p∗, among the final population PT :
     # p∗ ← argmaxp∈PT f(p, D)
-    p = max(range(N), key=lambda i: population_scores[i])
-    logger.info(f"Best prompt: {population[p]}")
+    p = max(range(N), key=lambda i: S[-1][i])
+    logger.info(f"Best prompt: {P[-1][p]}")
 
     # We pick the prompt with the highest score on the development set and report its score on the testset.
-    task.evaluate_test(P[p])
+    test_performance = task.evaluate_test(P[-1][p])
+    logger.info(f"Best prompt on test set: {test_performance}")
 
 
 if __name__ == "__main__":

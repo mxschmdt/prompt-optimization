@@ -121,7 +121,7 @@ class PromptEncoder(json.JSONEncoder):
 
 
 @log_calls("Saving genealogy")
-def save_genealogy(family_tree, P, S):
+def save_genealogy(family_tree, P, metric_name: str):
     node_id = lambda prompt: hash(prompt)
     dot = Digraph(comment="Genealogy")
     for t in range(len(P)):
@@ -135,7 +135,7 @@ def save_genealogy(family_tree, P, S):
                     continue
                 cluster.node(
                     f"{node_id(prompt)}",
-                    label=f"{fill(str(prompt))}\nAccuracy: {prompt.score}",
+                    label=f"{fill(str(prompt))}\{metric_name}: {prompt.score}",
                 )
                 if parents is not None:
                     parent_1, parent_2 = parents
@@ -145,7 +145,7 @@ def save_genealogy(family_tree, P, S):
     dot.render(run_directory / "genealogy", engine="dot")
 
 
-def save_family_tree_visualization(family_tree, P, S):
+def save_family_tree_visualization(family_tree, P, metric_name: str):
     dot = Digraph(comment="Genealogy")
     node_id = lambda prompt: hash(prompt)
     prompt_generations = lambda prompt: [
@@ -155,13 +155,14 @@ def save_family_tree_visualization(family_tree, P, S):
         """
         {prompt}
         ∈ P{{{prompt_generations}}}
-        Accuracy: {score}"""
+        {metric_name}: {score}"""
     )
     for prompt, parents in family_tree:
         node_text = node_template.format(
             prompt=fill(str(prompt)),
             prompt_generations=", ".join(prompt_generations(prompt)),
             score=prompt.score,
+            metric_name=metric_name
         )
         dot.node(
             f"{node_id(prompt)}",

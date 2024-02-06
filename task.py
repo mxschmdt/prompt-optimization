@@ -52,6 +52,11 @@ class Task:
 
     @property
     @abstractmethod
+    def metric_name(self):
+        pass
+
+    @property
+    @abstractmethod
     def base_prompt(self):
         pass
 
@@ -100,6 +105,10 @@ class SentimentAnalysis(Task):
 
         accuracy = results["correct"] / sum(results.values())
         return accuracy
+
+    @property
+    def metric_name(self):
+        return "accuracy"
 
     @property
     def base_prompt(self):
@@ -166,6 +175,10 @@ class QuestionAnswering(Task):
             )
 
         return f1 / num_samples  # , em/num_samples
+
+    @property
+    def metric_name(self):
+        return "f1"
 
     @property
     def base_prompt(self):
