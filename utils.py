@@ -135,7 +135,7 @@ def save_genealogy(family_tree, P, metric_name: str):
                     continue
                 cluster.node(
                     f"{node_id(prompt)}",
-                    label=f"{fill(str(prompt))}\{metric_name}: {prompt.score}",
+                    label=f"{fill(str(prompt))}\n{metric_name}: {prompt.score}",
                 )
                 if parents is not None:
                     parent_1, parent_2 = parents
