@@ -71,7 +71,7 @@ class Llama2:
 
 
 class OpenAI:
-    """Loads and queries an OpenAI model."""
+    """Queries an OpenAI model using its API."""
 
     def __init__(
         self, model: str, chat: bool = False, verbose: bool = False, **kwargs

@@ -12,3 +12,4 @@ argument_parser.add_argument("--model-path", "-m", type=str, required=True)
 argument_parser.add_argument(
     "--task", "-t", type=str, required=True, choices=["sa", "qa"]
 )
+argument_parser.add_argument("--debug", "-d", action='store_true', default=None)
