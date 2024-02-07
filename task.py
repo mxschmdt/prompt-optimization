@@ -1,10 +1,12 @@
 from abc import abstractmethod
 from collections import defaultdict
-from typing import DefaultDict
+from typing import DefaultDict, Union
 
 from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
 from tqdm import tqdm
+from models import Llama2, OpenAI
+from llama_cpp import LlamaGrammar
 
 from utils import log_calls, logger
 
@@ -25,7 +27,7 @@ Below is an instruction that describes a task, paired with an input that provide
 class Task:
     def __init__(
         self,
-        model,
+        model: Union[Llama2, OpenAI],
         validation_dataset: str,
         test_dataset: str,
         validation_split: str = None,
@@ -61,6 +63,10 @@ class Task:
         pass
 
 
+# a simple grammar in GBNF notation which allows either positive or negative
+# NOTE: for some reason the program crashes if the grammar is an instance attribute of the task class
+GRAMMAR = LlamaGrammar.from_string("root ::= (\"positive\"|\"negative\")")
+
 class SentimentAnalysis(Task):
     def __init__(
         self,
@@ -74,6 +80,24 @@ class SentimentAnalysis(Task):
             model, validation_dataset, test_dataset, validation_split, test_split
         )
 
+        # whether we use the grammar to constrain the model output or not
+        self.use_grammar = True
+
+    def predict(self, prompt: str, text: str):
+        # run model for inference using grammar to constrain output
+        # TODO grammar also depends on prompt and vice-versa -> what are good labels?
+        response = self.model(
+            prompt=CLASSIFICATION_PROMPT.format(instruction=prompt, input=text),
+            grammar=GRAMMAR
+        )
+
+        if not self.use_grammar:
+            # we postprocess the model output to return as answer
+            response = response.strip()
+        # input(f"*** PREDICTION***\n\tText: {text}\n\tSentiment: {response}")
+
+        return response
+
     def _evaluate(self, prompt: str, dataset: Dataset):
         sst2_labels = {"negative": 0, "positive": 1}
 
@@ -81,21 +105,21 @@ class SentimentAnalysis(Task):
         dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
 
         for datum in dataset_iterator:
-            response = self.model(
-                prompt=CLASSIFICATION_PROMPT.format(
-                    instruction=prompt, input=datum["text"]
-                )
-            )
-            answer = response.lower()
-            answer_label = None
-            for label in sst2_labels.keys():
-                if label in answer:
-                    answer_label = sst2_labels[label]
-                    break
+            response = self.predict(prompt=prompt, text=datum["text"]).lower()
+
+            if self.use_grammar:
+                # model output is from label space
+                answer_label = sst2_labels[response]
             else:
-                logger.warning(f"Invalid answer: {answer}")
-                results["failed"] += 1
-                continue
+                answer_label = None
+                for label in sst2_labels.keys():
+                    if label in response:
+                        answer_label = sst2_labels[label]
+                        break
+                else:
+                    logger.warning(f"Invalid answer: {response}")
+                    results["failed"] += 1
+                    continue
 
             classification_result = (
                 "incorrect" if answer_label != datum["label"] else "correct"
@@ -146,6 +170,23 @@ class QuestionAnswering(Task):
             model, validation_dataset, test_dataset, validation_split, test_split
         )
 
+    def predict(self, prompt: str, context: str, question: str):
+        # run model for inference
+        # TODO add context-sensitive grammar
+        response = self.model(
+            prompt=self.evaluation_prompt.format(
+                instruction=prompt,
+                context=context,
+                question=question,
+            )
+        )
+
+        if not self.use_grammar:
+            # we postprocess the model output to return as answer
+            response = response.strip()
+
+        return response
+
     def _evaluate(self, prompt: str, dataset: Dataset):
         dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
 
@@ -153,14 +194,9 @@ class QuestionAnswering(Task):
         f1 = 0.0
         em = 0
         for datum in dataset_iterator:
-            response = self.model(
-                prompt=self.evaluation_prompt.format(
-                    instruction=prompt,
-                    context=datum["context"],
-                    question=datum["question"],
-                )
-            )
-            answer = response.lower().strip()
+            answer = self.predict(
+                prompt, context=datum["context"], question=datum["question"]
+            ).lower()
 
             num_samples += 1
             result = self.metric.compute(
