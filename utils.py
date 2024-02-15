@@ -162,7 +162,7 @@ def save_family_tree_visualization(family_tree, P, metric_name: str):
             prompt=fill(str(prompt)),
             prompt_generations=", ".join(prompt_generations(prompt)),
             score=prompt.score,
-            metric_name=metric_name
+            metric_name=metric_name,
         )
         dot.node(
             f"{node_id(prompt)}",

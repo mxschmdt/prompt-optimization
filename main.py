@@ -281,6 +281,12 @@ def run_episode(evo_alg_str: str, debug: bool = False):
 
 if __name__ == "__main__":
     options = argument_parser.parse_args()
+    # log cli arguments
+    logger.info(
+        "CLI arguments:\n\tPositional:%s\n\tKeyword:\n\t\t%s",
+        ", ".join(options._get_args()),
+        "\n\t\t".join((f"{param}={value}" for param, value in options._get_kwargs())),
+    )
 
     # debug mode will allow for a quick run
     debug = options.debug
@@ -317,6 +323,7 @@ if __name__ == "__main__":
 
     match options.task:
         case "sa":
+            logger.info("Running with task sentiment analysis on dataset SetFit/sst2")
             task = SentimentAnalysis(
                 evaluation_model,
                 "SetFit/sst2",
@@ -325,6 +332,7 @@ if __name__ == "__main__":
                 test_split="test[:20]" if debug else "test",
             )
         case "qa":
+            logger.info("Running with task question answering on dataset squad")
             task = QuestionAnswering(
                 evaluation_model,
                 "squad",
@@ -336,5 +344,7 @@ if __name__ == "__main__":
             raise ValueError(
                 f"Task {options.task} does not exist. Choose from 'sa', 'qa'."
             )
+
+    logger.info("Using evolutionary algorithm '%s'", options.evolution_algorithm)
 
     run_episode(evo_alg_str=options.evolution_algorithm, debug=debug)
