@@ -1,6 +1,8 @@
 from abc import abstractmethod
 from collections import defaultdict
-from typing import DefaultDict, Union
+from functools import lru_cache
+import re
+from typing import DefaultDict, Mapping, Union
 
 from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
@@ -32,13 +34,21 @@ class Task:
         test_dataset: str,
         validation_split: str = None,
         test_split: str = None,
+        use_grammar: bool = True,
     ) -> None:
         self.model = model
+
+        # whether we use the grammar to constrain the model output or not
+        self.use_grammar = use_grammar
 
         self.validation_dataset = load_dataset(
             validation_dataset, split=validation_split
         )
         self.test_dataset = load_dataset(test_dataset, split=test_split)
+
+    @abstractmethod
+    def predict(self, prompt: str, *args, **kwargs):
+        pass
 
     @abstractmethod
     def _evaluate(self, prompt: str, dataset):
@@ -65,7 +75,16 @@ class Task:
 
 # a simple grammar in GBNF notation which allows either positive or negative
 # NOTE: for some reason the program crashes if the grammar is an instance attribute of the task class
-GRAMMAR = LlamaGrammar.from_string("root ::= (\"positive\"|\"negative\")")
+SA_OUTPUTS = set(("positive", "negative"))
+
+
+@lru_cache
+def sa_grammar_fn(verbose: bool = False):
+    return LlamaGrammar.from_string(
+        "root ::= ({})".format("|".join(('"' + cons + '"') for cons in SA_OUTPUTS)),
+        verbose=verbose,
+    )
+
 
 class SentimentAnalysis(Task):
     def __init__(
@@ -75,20 +94,23 @@ class SentimentAnalysis(Task):
         test_dataset: str,
         validation_split: str = None,
         test_split: str = None,
+        use_grammar: bool = True,
     ) -> None:
         super().__init__(
-            model, validation_dataset, test_dataset, validation_split, test_split
+            model,
+            validation_dataset,
+            test_dataset,
+            validation_split,
+            test_split,
+            use_grammar,
         )
-
-        # whether we use the grammar to constrain the model output or not
-        self.use_grammar = True
 
     def predict(self, prompt: str, text: str):
         # run model for inference using grammar to constrain output
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
         response = self.model(
             prompt=CLASSIFICATION_PROMPT.format(instruction=prompt, input=text),
-            grammar=GRAMMAR
+            grammar=sa_grammar_fn() if self.use_grammar else None,
         )
 
         if not self.use_grammar:
@@ -140,6 +162,40 @@ class SentimentAnalysis(Task):
         return """In this task, you are given sentences from movie reviews. The task is to classify a sentence as "’positive’" if the sentiment of the sentence is positive or as "’negative’" if the sentiment of the sentence is negative. Return label only without any other text."""
 
 
+def grammar_continuous_with_arbitrary_end(sequence: list[str], quote: str = '"'):
+    if len(sequence) == 0:
+        return ""
+
+    if quote is None:
+        quote = ""
+
+    escape_item = lambda text: text.replace('"', '\\"')
+
+    grammar = quote + escape_item(sequence[0]) + quote
+    for idx, item in enumerate(sequence[1:]):
+        new_item = "(" + quote + escape_item(item) + quote + ")?"
+        if idx == 0:
+            grammar += new_item
+        else:
+            grammar = grammar[: -2 * idx] + new_item + grammar[-2 * idx :]
+    return grammar
+
+
+# a grammar in GBNF notation which takes the context into account
+# NOTE: for some reason the program crashes if the grammar is an instance attribute of the task class
+@lru_cache
+def qa_grammar_fn(context: str, verbose: bool = False):
+    grammar_str = "(\n"
+    tokens = re.split(r"(\W+)", context.strip())[:-1]
+
+    for i in range(len(tokens)):
+        if i > 0:
+            grammar_str += "\n|\n"
+        grammar_str += "(" + grammar_continuous_with_arbitrary_end(tokens[i:]) + ")"
+    grammar_str += "\n)"
+    return LlamaGrammar.from_string(f"root ::= {grammar_str}", verbose=verbose)
+
+
 class QuestionAnswering(Task):
     def __init__(
         self,
@@ -148,6 +204,7 @@ class QuestionAnswering(Task):
         test_dataset: str,
         validation_split: str = None,
         test_split: str = None,
+        use_grammar: bool = True,
     ) -> None:
         self.evaluation_prompt = """
         Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
@@ -167,27 +224,58 @@ class QuestionAnswering(Task):
         self.metric = load_metric("squad")
 
         super().__init__(
-            model, validation_dataset, test_dataset, validation_split, test_split
+            model,
+            validation_dataset,
+            test_dataset,
+            validation_split,
+            test_split,
+            use_grammar,
         )
 
     def predict(self, prompt: str, context: str, question: str):
         # run model for inference
-        # TODO add context-sensitive grammar
+
+        grammar = None
+        if self.use_grammar:
+            # context-sensitive grammar
+            try:
+                grammar = qa_grammar_fn(context)
+            except Exception as e:
+                logger.exception(
+                    "Could not create grammar for context (potentially maximum recursion depth exceeded), therefore we do not use a grammar for this sample.\nContext (with length %d): %s",
+                    len(context),
+                    context,
+                    exc_info=e,
+                )
+
         response = self.model(
             prompt=self.evaluation_prompt.format(
                 instruction=prompt,
                 context=context,
                 question=question,
-            )
+            ),
+            grammar=grammar,
         )
 
         if not self.use_grammar:
             # we postprocess the model output to return as answer
             response = response.strip()
+        # input(f"*** PREDICTION***\n\tContext: {context}\n\tQuestion: {question}\n\tAnswer: {response}")
 
         return response
 
     def _evaluate(self, prompt: str, dataset: Dataset):
+        def replace_symbol_for_grammar(sample: Mapping):
+            sample["context"] = sample["context"].replace("–", "-")
+            sample["answers"]["text"] = [
+                text.replace("–", "-") for text in sample["answers"]["text"]
+            ]
+            return sample
+
+        if self.use_grammar:
+            # NOTE: the LlamaGrammar has issues with symbol '–' therefore we replace all occurences with '-' (hyphen)
+            dataset = dataset.map(replace_symbol_for_grammar, desc="Replacing symbols")
+
         dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
 
         num_samples = 0
@@ -210,7 +298,7 @@ class QuestionAnswering(Task):
                 {"f1": f1 / num_samples, "em": em / num_samples}
             )
 
-        return f1 / num_samples  # , em/num_samples
+        return f1 / num_samples
 
     @property
     def metric_name(self):
