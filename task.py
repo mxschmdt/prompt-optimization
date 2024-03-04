@@ -258,9 +258,16 @@ class QuestionAnswering(Task):
         evaluation_usage = ModelUsage()
 
         def replace_symbol_for_grammar(sample: Mapping):
-            sample["context"] = sample["context"].replace("–", "-")
+            symbol_replacement_mapping = {
+                "\u2013": "-",
+                "\u2014": "-",
+            }
+            symbol_replacement_mapping = dict((re.escape(k), v) for k, v in symbol_replacement_mapping.items()) 
+            symbol_replacement_pattern = re.compile("|".join(symbol_replacement_mapping.keys()))
+            replace_fn = lambda text: symbol_replacement_pattern.sub(lambda m: symbol_replacement_mapping[re.escape(m.group(0))], text)
+            sample["context"] = replace_fn(sample["context"])
             sample["answers"]["text"] = [
-                text.replace("–", "-") for text in sample["answers"]["text"]
+                replace_fn(text) for text in sample["answers"]["text"]
             ]
             return sample
 
