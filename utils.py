@@ -1,7 +1,7 @@
-from dataclasses import dataclass, field
 import inspect
 import json
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import wraps
 from hashlib import shake_256
@@ -96,10 +96,14 @@ class log_calls:
 
 @dataclass(frozen=True)
 class Prompt:
+    id: str = field(init=False)
     content: str
     score: float
     gen: int
     meta: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.id = shake_256(self.content.encode() + self.gen.to_bytes()).hexdigest(16)
 
     def __str__(self) -> str:
         return self.content
