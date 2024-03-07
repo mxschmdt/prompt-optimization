@@ -1,17 +1,16 @@
+import re
 from abc import abstractmethod
 from collections import defaultdict
 from functools import lru_cache
-import re
 from typing import DefaultDict, Mapping, Union
 
 from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
-from tqdm import tqdm
-from models import Llama2, OpenAI
 from llama_cpp import LlamaGrammar
+from tqdm import tqdm
 
+from models import Llama2, OpenAI
 from utils import log_calls, logger
-
 
 CLASSIFICATION_PROMPT = """
 Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.

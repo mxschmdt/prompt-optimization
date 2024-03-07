@@ -124,75 +124,13 @@ class PromptEncoder(json.JSONEncoder):
         return json.JSONEncoder.default(self, obj)
 
 
-@log_calls("Saving genealogy")
-def save_genealogy(family_tree, P, metric_name: str):
-    node_id = lambda prompt: hash(prompt)
-    dot = Digraph(comment="Genealogy")
-    for t in range(len(P)):
-        with dot.subgraph(name=f"cluster_{t}") as cluster:
-            cluster.attr(
-                label=f"Generation {t}",
-                color="lightgrey",
-            )
-            for prompt, parents in family_tree:
-                if prompt.gen != t:
-                    continue
-                cluster.node(
-                    f"{node_id(prompt)}",
-                    label=f"{fill(str(prompt))}\n{metric_name}: {prompt.score}",
-                )
-                if parents is not None:
-                    parent_1, parent_2 = parents
-                    dot.edge(f"{node_id(parent_1)}", f"{node_id(prompt)}")
-                    dot.edge(f"{node_id(parent_2)}", f"{node_id(prompt)}")
-
-    dot.render(run_directory / "genealogy", engine="dot")
-
-
-def save_family_tree_visualization(family_tree, P, metric_name: str):
-    dot = Digraph(comment="Genealogy")
-    node_id = lambda prompt: hash(prompt)
-    prompt_generations = lambda prompt: [
-        str(t) for t in range(len(P)) if prompt in P[t]
-    ]
-    node_template = dedent(
-        """
-        {prompt}
-        ∈ P{{{prompt_generations}}}
-        {metric_name}: {score}"""
-    )
-    for prompt, parents in family_tree:
-        node_text = node_template.format(
-            prompt=fill(str(prompt)),
-            prompt_generations=", ".join(prompt_generations(prompt)),
-            score=prompt.score,
-            metric_name=metric_name,
-        )
-        dot.node(
-            f"{node_id(prompt)}",
-            label=node_text,
-        )
-    for prompt, parents in family_tree:
-        if parents is not None:
-            # TODO consider more than 2 parents?
-            dot.edge(
-                f"{node_id(parents[0])}",
-                f"{node_id(prompt)}",
-            )
-            dot.edge(
-                f"{node_id(parents[1])}",
-                f"{node_id(prompt)}",
-            )
-
-    dot.render(run_directory / "family_tree", engine="dot")
-
-
-def save_snapshot(family_tree, P, S, T, N):
+def save_snapshot(all_prompts, family_tree, P, S, T, N):
     import json
 
     with open(run_directory / "snapshot.json", "w") as f:
         json.dump(
             {
+                "all_prompts": all_prompts,
                 "family_tree": family_tree,
                 "P": P,
                 "S": S,
