@@ -10,14 +10,7 @@ from tqdm import trange
 from cli import argument_parser
 from models import Llama2, OpenAI
 from task import QuestionAnswering, SentimentAnalysis
-from utils import (
-    Prompt,
-    log_calls,
-    logger,
-    save_family_tree_visualization,
-    save_genealogy,
-    save_snapshot,
-)
+from utils import Prompt, log_calls, logger, save_snapshot
 
 
 def conv2bool(_str: Any):

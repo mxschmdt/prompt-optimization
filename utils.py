@@ -4,11 +4,11 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import wraps
-from hashlib import shake_256
 from pathlib import Path
 from pprint import pformat
-from textwrap import dedent, fill, indent
+from textwrap import dedent, indent
 from typing import Any, Callable
+from uuid import uuid4
 
 from graphviz import Digraph
 
@@ -96,14 +96,11 @@ class log_calls:
 
 @dataclass(frozen=True)
 class Prompt:
-    id: str = field(init=False)
     content: str
     score: float
     gen: int
+    id: str = field(default_factory=lambda: uuid4().hex)
     meta: dict = field(default_factory=dict)
-
-    def __post_init__(self):
-        self.id = shake_256(self.content.encode() + self.gen.to_bytes()).hexdigest(16)
 
     def __str__(self) -> str:
         return self.content
