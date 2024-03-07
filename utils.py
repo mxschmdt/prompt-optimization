@@ -121,7 +121,7 @@ class PromptEncoder(json.JSONEncoder):
         return json.JSONEncoder.default(self, obj)
 
 
-def save_snapshot(all_prompts, family_tree, P, S, T, N):
+def save_snapshot(all_prompts, family_tree, P, T, N):
     import json
 
     with open(run_directory / "snapshot.json", "w") as f:
@@ -130,7 +130,6 @@ def save_snapshot(all_prompts, family_tree, P, S, T, N):
                 "all_prompts": all_prompts,
                 "family_tree": family_tree,
                 "P": P,
-                "S": S,
                 "T": T,
                 "N": N,
             },
