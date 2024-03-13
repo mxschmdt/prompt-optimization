@@ -1,12 +1,8 @@
-from abc import abstractmethod
 from pathlib import Path
 from typing import Any
 
-from llama_cpp import Llama
 import openai
-
-from utils import log_calls
-
+from llama_cpp import Llama
 
 current_directory = Path(__file__).resolve().parent
 
@@ -39,11 +35,10 @@ class Llama2:
             **kwargs,
         )
 
-    # @log_calls("Running Llama model")
     def __call__(
         self,
         prompt: str,
-        chat: bool = None,
+        chat: bool | None = None,
         stop: str = "</prompt>",
         max_tokens: int = 200,
         **kwargs: Any

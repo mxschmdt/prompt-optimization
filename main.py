@@ -135,7 +135,7 @@ def update(prompts: list[str], N: int):
     # Specifically, at each iteration, EVOPROMPT based on GA produces N new prompts,
     # which are combined with the current population of N prompts.
     # The updated population is then selected by retaining the N prompts with the highest scores.
-    retained_prompts = []
+    retained_prompts: list[Prompt] = []
     min_retained_score = 0
     for prompt in prompts:
         if len(retained_prompts) < N:
@@ -202,7 +202,6 @@ def run_episode(evo_alg_str: str, debug: bool = False):
             )
 
         new_evolutions = []
-        new_evolutions_scores = []
 
         for i in trange(N, desc="N", leave=False):
             # for both GA and DE we start with two parent prompts
@@ -253,7 +252,7 @@ def run_episode(evo_alg_str: str, debug: bool = False):
         # store new generation
         P.append([prompt.id for prompt in population])
 
-    save_snapshot(all_prompts, family_tree, P, T, N)
+    save_snapshot(all_prompts, family_tree, P, T, N, task, evolution_model)
     # Line 8: Return the best prompt, p∗, among the final population PT :
     # p∗ ← argmaxp∈PT f(p, D)
     p = all_prompts[max(P[-1], key=lambda prompt_id: all_prompts[prompt_id].score)]

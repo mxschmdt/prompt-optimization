@@ -10,7 +10,7 @@ from textwrap import dedent, indent
 from typing import Any, Callable
 from uuid import uuid4
 
-from graphviz import Digraph
+from models import Llama2, OpenAI
 
 current_directory = Path(__file__).resolve().parent
 run_directory = (
@@ -121,7 +121,15 @@ class PromptEncoder(json.JSONEncoder):
         return json.JSONEncoder.default(self, obj)
 
 
-def save_snapshot(all_prompts, family_tree, P, T, N):
+def save_snapshot(
+    all_prompts: list[Prompt],
+    family_tree: dict[str, tuple[str, str] | None],
+    P: list[list[str]],
+    T: int,
+    N: int,
+    task,
+    model: Llama2 | OpenAI,
+):
     import json
 
     with open(run_directory / "snapshot.json", "w") as f:
@@ -132,6 +140,13 @@ def save_snapshot(all_prompts, family_tree, P, T, N):
                 "P": P,
                 "T": T,
                 "N": N,
+                "task": {
+                    "name": task.__class__.__name__,
+                    "validation_dataset": task.validation_dataset.info.dataset_name,
+                    "test_dataset": task.test_dataset.info.dataset_name,
+                    "metric": task.metric_name,
+                },
+                "model": {"name": model.__class__.__name__},
             },
             f,
             indent=4,
