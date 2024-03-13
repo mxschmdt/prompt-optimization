@@ -129,6 +129,7 @@ def save_snapshot(
     N: int,
     task,
     model: Llama2 | OpenAI,
+    run_options: dict[str, Any],
 ):
     import json
 
@@ -147,6 +148,7 @@ def save_snapshot(
                     "metric": task.metric_name,
                 },
                 "model": {"name": model.__class__.__name__},
+                "run_options": run_options,
             },
             f,
             indent=4,
