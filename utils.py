@@ -146,6 +146,7 @@ def save_snapshot(
                     "validation_dataset": task.validation_dataset.info.dataset_name,
                     "test_dataset": task.test_dataset.info.dataset_name,
                     "metric": task.metric_name,
+                    "use_grammar": task.use_grammar,
                 },
                 "model": {"name": model.__class__.__name__},
                 "run_options": run_options,

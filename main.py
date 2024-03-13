@@ -318,6 +318,7 @@ if __name__ == "__main__":
                 evaluation_model,
                 "SetFit/sst2",
                 "SetFit/sst2",
+                use_grammar=options.use_grammar,
                 validation_split=f"validation[:{5 if debug else 200}]",
                 test_split="test[:20]" if debug else "test",
             )
@@ -327,6 +328,7 @@ if __name__ == "__main__":
                 evaluation_model,
                 "squad",
                 "squad",
+                use_grammar=options.use_grammar,
                 validation_split=f"train[:{5 if debug else 200}]",
                 test_split="validation[:20]" if debug else "validation",
             )

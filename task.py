@@ -31,9 +31,10 @@ class Task:
         model: Union[Llama2, OpenAI],
         validation_dataset: str,
         test_dataset: str,
+        *,
+        use_grammar: bool,
         validation_split: str = None,
         test_split: str = None,
-        use_grammar: bool = True,
     ) -> None:
         self.model = model
 
@@ -86,22 +87,24 @@ def sa_grammar_fn(verbose: bool = False):
 
 
 class SentimentAnalysis(Task):
+
     def __init__(
         self,
         model,
         validation_dataset: str,
         test_dataset: str,
+        *,
+        use_grammar: bool,
         validation_split: str = None,
         test_split: str = None,
-        use_grammar: bool = True,
     ) -> None:
         super().__init__(
             model,
             validation_dataset,
             test_dataset,
-            validation_split,
-            test_split,
-            use_grammar,
+            use_grammar=use_grammar,
+            validation_split=validation_split,
+            test_split=test_split,
         )
 
     def predict(self, prompt: str, text: str):
@@ -196,14 +199,16 @@ def qa_grammar_fn(context: str, verbose: bool = False):
 
 
 class QuestionAnswering(Task):
+
     def __init__(
         self,
         model,
         validation_dataset: str,
         test_dataset: str,
+        *,
+        use_grammar: bool,
         validation_split: str = None,
         test_split: str = None,
-        use_grammar: bool = True,
     ) -> None:
         self.evaluation_prompt = """
         Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
@@ -226,9 +231,9 @@ class QuestionAnswering(Task):
             model,
             validation_dataset,
             test_dataset,
-            validation_split,
-            test_split,
-            use_grammar,
+            use_grammar=use_grammar,
+            validation_split=validation_split,
+            test_split=test_split,
         )
 
     def predict(self, prompt: str, context: str, question: str):
