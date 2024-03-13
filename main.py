@@ -23,9 +23,6 @@ def conv2bool(_str: Any):
     return None
 
 
-# whether to use chat model for LLM or not
-USE_CHAT: bool = False
-
 load_dotenv()
 
 current_directory = Path(__file__).resolve().parent
@@ -287,12 +284,12 @@ if __name__ == "__main__":
             logger.info("Using Llama2 client as the evolution engine")
             evolution_model = Llama2(
                 model_path=options.model_path,
-                chat=USE_CHAT,
+                chat=options.chat,
             )
 
         case "openai":
             logger.info("Using OpenAI client as the evolution engine")
-            evolution_model = OpenAI("gpt-3.5-turbo", chat=USE_CHAT)
+            evolution_model = OpenAI("gpt-3.5-turbo", chat=options.chat)
 
     # set up evaluation model
     # NOTE currenty we always stick to Llama2 as evaluation model
@@ -302,7 +299,7 @@ if __name__ == "__main__":
         case "openai":
             evaluation_model = Llama2(
                 model_path=options.model_path,
-                chat=USE_CHAT,
+                chat=options.chat,
             )
 
     match options.task:
