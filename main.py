@@ -10,7 +10,7 @@ from tqdm import trange
 from cli import argument_parser
 from models import Llama2, OpenAI
 from task import QuestionAnswering, SentimentAnalysis
-from utils import Prompt, log_calls, logger, save_snapshot
+from utils import Prompt, initialize_run_directory, log_calls, logger, save_snapshot
 
 
 def conv2bool(_str: Any):
@@ -250,6 +250,7 @@ def run_episode(evo_alg_str: str, debug: bool = False):
         P.append([prompt.id for prompt in population])
 
     save_snapshot(
+        run_directory,
         all_prompts,
         family_tree,
         P,
@@ -310,6 +311,8 @@ if __name__ == "__main__":
                 model_path=options.model_path,
                 chat=options.chat,
             )
+
+    run_directory = initialize_run_directory(evolution_model)
 
     match options.task:
         case "sa":

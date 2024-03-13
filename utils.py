@@ -2,7 +2,6 @@ import inspect
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
 from functools import wraps
 from pathlib import Path
 from pprint import pformat
@@ -13,16 +12,25 @@ from uuid import uuid4
 from models import Llama2, OpenAI
 
 current_directory = Path(__file__).resolve().parent
-run_directory = (
-    current_directory / f"runs/run-{datetime.now().strftime('%Y-%m-%d %H-%M-%S')}"
-)
-run_directory.mkdir(parents=True, exist_ok=False)
 logger = logging.getLogger("test-classifier")
 logger.setLevel(level=logging.DEBUG)
-file_handler = logging.FileHandler(run_directory / "output.log")
-file_handler.setLevel(logging.DEBUG)
-formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
-logger.addHandler(file_handler)
+
+run_name_prompt = """Create a random experiemnt name consisting of only a first and last name. The name should sound german or dutch. The parts should be separated by underscores and contain only lowercase. </prompt>.
+                    <prompt>"""
+
+
+def initialize_run_directory(model: OpenAI | Llama2):
+    run_name = model(run_name_prompt)
+    run_directory = current_directory / f"runs/run-{run_name}"
+    run_directory.mkdir(parents=True, exist_ok=False)
+    file_handler = logging.FileHandler(run_directory / "output.log")
+    file_handler.setLevel(logging.DEBUG)
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    file_handler.setFormatter(formatter)
+    logger.addHandler(file_handler)
+
+    logger.info(f"initialized run directory at {run_directory}")
+    return run_directory
 
 
 class log_calls:
@@ -122,6 +130,7 @@ class PromptEncoder(json.JSONEncoder):
 
 
 def save_snapshot(
+    run_directory: Path,
     all_prompts: list[Prompt],
     family_tree: dict[str, tuple[str, str] | None],
     P: list[list[str]],
