@@ -272,21 +272,6 @@ def run_episode(evo_alg_str: str, debug: bool = False):
 
 if __name__ == "__main__":
     options = argument_parser.parse_args()
-    # log cli arguments
-    logger.info(
-        "CLI arguments:\n\tPositional:%s\n\tKeyword:\n\t\t%s",
-        ", ".join(options._get_args()),
-        "\n\t\t".join((f"{param}={value}" for param, value in options._get_kwargs())),
-    )
-
-    # debug mode will allow for a quick run
-    debug = options.debug
-    if debug is None:
-        debug = conv2bool(os.getenv("EP_DEBUG", False))
-        if debug is None:
-            raise ValueError(
-                f"{os.getenv('EP_DEBUG')} is not allowed for env variable EP_DEBUG."
-            )
 
     # set up evolution model
     match options.evolution_engine:
@@ -313,6 +298,22 @@ if __name__ == "__main__":
             )
 
     run_directory = initialize_run_directory(evolution_model)
+
+    # log cli arguments
+    logger.info(
+        "CLI arguments:\n\tPositional:%s\n\tKeyword:\n\t\t%s",
+        ", ".join(options._get_args()),
+        "\n\t\t".join((f"{param}={value}" for param, value in options._get_kwargs())),
+    )
+
+    # debug mode will allow for a quick run
+    debug = options.debug
+    if debug is None:
+        debug = conv2bool(os.getenv("EP_DEBUG", False))
+        if debug is None:
+            raise ValueError(
+                f"{os.getenv('EP_DEBUG')} is not allowed for env variable EP_DEBUG."
+            )
 
     match options.task:
         case "sa":

@@ -29,7 +29,7 @@ def initialize_run_directory(model: OpenAI | Llama2):
         run_name = uuid4().hex
     else:
         run_name = run_name_match.group(0)
-    run_directory = current_directory / f"runs/run-{run_name}"
+    run_directory = current_directory / f"runs/{run_name}"
     run_directory.mkdir(parents=True, exist_ok=False)
     file_handler = logging.FileHandler(run_directory / "output.log")
     file_handler.setLevel(logging.DEBUG)
@@ -37,7 +37,7 @@ def initialize_run_directory(model: OpenAI | Llama2):
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
 
-    logger.info(f"initialized run directory at {run_directory}")
+    logger.info(f"Hello my name is {run_name} and I live in {run_directory}")
     return run_directory
 
 
