@@ -25,15 +25,7 @@ def conv2bool(_str: Any):
 
 load_dotenv()
 
-PARAPHRASE_PROMPT = """
-Below is an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>.
-
-### Instruction:
-{instruction}
-
-### Response:
-<prompt>
-"""
+PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>."""
 
 
 @log_calls("Paraphrasing prompts")
@@ -42,9 +34,14 @@ def paraphrase_prompts(prompt: str, n: int):
     paraphrases = []
     for _ in range(n):
         paraphrase, usage = evolution_model(
-            prompt=PARAPHRASE_PROMPT.format(instruction=prompt)
+            system_message=PARAPHRASE_PROMPT,
+            prompt=prompt,
+            prompt_prefix=" Instruction: \"",
+            prompt_suffix="\"",
         )
         total_usage += usage
+        if "<prompt>" in paraphrase:
+            paraphrase = paraphrase.split("<prompt>")[1].split("</prompt>")[0]
         paraphrases.append(paraphrase)
     return paraphrases, usage
 
@@ -67,9 +64,9 @@ def selection(prompts):
         selection_probabilities = [score / sum(scores) for score in scores]
     return choice(prompts, size=2, replace=False, p=selection_probabilities)
 
+SYSTEM_MESSAGE = "Please follow the instruction step-by-step to generate a better prompt."
 
 GA_PROMPT = """
-Please follow the instruction step-by-step to generate a better prompt.
 1. Cross over the following prompts and generate a new prompt:
 Prompt 1: {prompt1}
 Prompt 2: {prompt2}
@@ -78,7 +75,6 @@ Prompt 2: {prompt2}
 
 
 DE_PROMPT = """
-Please follow the instruction step-by-step to generate a better prompt.
 1. Identify the different parts between the Prompt 1 and Prompt 2:
 Prompt 1: {prompt1}
 Prompt 2: {prompt2}
@@ -101,6 +97,7 @@ def evolution_ga(prompt1: str, prompt2: str):
     # Based on this two-step process, we design instructions, guiding LLMs to
     # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
     evolved_prompt, usage = evolution_model(
+        system_message=SYSTEM_MESSAGE,
         prompt=GA_PROMPT.format(prompt1=prompt1, prompt2=prompt2)
     )
     if "<prompt>" in evolved_prompt:
@@ -112,6 +109,7 @@ def evolution_ga(prompt1: str, prompt2: str):
 def evolution_de(prompt1: str, prompt2: str, basic_prompt: str, best_prompt: str):
     # TODO add comment from paper
     evolved_prompt, usage = evolution_model(
+        system_message=SYSTEM_MESSAGE,
         prompt=DE_PROMPT.format(
             prompt1=prompt1,
             prompt2=prompt2,
@@ -323,7 +321,7 @@ if __name__ == "__main__":
         debug = conv2bool(os.getenv("EP_DEBUG", False))
         if debug is None:
             raise ValueError(
-                f"{os.getenv('EP_DEBUG')} is not allowed for env variable EP_DEBUG."
+                f"'{os.getenv('EP_DEBUG')}' is not allowed for env variable EP_DEBUG."
             )
 
     match options.task:

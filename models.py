@@ -46,7 +46,11 @@ class Llama2(LLMModel):
 
     def __call__(
         self,
+        system_message: str,
         prompt: str,
+        prompt_appendix: str = "",
+        prompt_prefix: str = "",
+        prompt_suffix: str = "",
         chat: bool | None = None,
         stop: str = "</prompt>",
         max_tokens: int = 200,
@@ -57,11 +61,14 @@ class Llama2(LLMModel):
 
         if chat:
             response = self.model.create_chat_completion(
-                # TODO add system message?
                 messages=[
                     {
+                        "role": "system",
+                        "content": system_message,
+                    },
+                    {
                         "role": "user",
-                        "content": prompt,
+                        "content": prompt + prompt_appendix,
                     }
                 ],
                 stop=stop,
@@ -73,7 +80,7 @@ class Llama2(LLMModel):
             return response["choices"][0]["message"]["content"], usage
         else:
             response = self.model.create_completion(
-                prompt=prompt, stop=stop, max_tokens=max_tokens, **kwargs
+                prompt=system_message + prompt_prefix + prompt + prompt_suffix + prompt_appendix, stop=stop, max_tokens=max_tokens, **kwargs
             )
             usage = ModelUsage(**response["usage"])
             self.usage += usage
@@ -104,16 +111,17 @@ class OpenAI(LLMModel):
 
         if chat:
             response = self.openai_client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": prompt,
-                    }
-                ],
-                stop=stop,
-                max_tokens=max_tokens,
-                **kwargs,
+                    model=self.model,
+                    messages=[
+                        # TODO consider system message
+                        {
+                            "role": "user",
+                            "content": prompt,
+                        }
+                    ],
+                    stop=stop,
+                    max_tokens=max_tokens,
+                    **kwargs,
             )
             usage = ModelUsage(**response.usage.__dict__)
             self.usage += usage
@@ -128,4 +136,4 @@ class OpenAI(LLMModel):
             )
             usage = ModelUsage(**response.usage.__dict__)
             self.usage += usage
-            return response.choices[0].message.content, usage
+            return response.choices[0].text, usage

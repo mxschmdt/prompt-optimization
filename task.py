@@ -13,15 +13,7 @@ from models import Llama2, OpenAI
 from utils import ModelUsage, log_calls, logger
 
 CLASSIFICATION_PROMPT = """
-Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
-
-### Instruction:
-{instruction}.
-
-### Input:
-{input}
-
-### Response:
+You are given an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
 """
 
 
@@ -111,7 +103,9 @@ class SentimentAnalysis(Task):
         # run model for inference using grammar to constrain output
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
         response, usage = self.model(
-            prompt=CLASSIFICATION_PROMPT.format(instruction=prompt, input=text),
+            system_message=CLASSIFICATION_PROMPT,
+            prompt=prompt,
+            prompt_appendix="\nInput: " + "\"" + text + "\"",
             grammar=sa_grammar_fn() if self.use_grammar else None,
             chat=False if self.use_grammar else True,
         )
@@ -164,7 +158,7 @@ class SentimentAnalysis(Task):
     @property
     def base_prompt(self):
         #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-        return """In this task, you are given sentences from movie reviews. The task is to classify a sentence as "’positive’" if the sentiment of the sentence is positive or as "’negative’" if the sentiment of the sentence is negative. Return label only without any other text."""
+        return """In this task, you are given sentences from movie reviews. The task is to classify a sentence as 'positive' if the sentiment of the sentence is positive or as 'negative' if the sentiment of the sentence is negative. Return label only without any other text."""
 
 
 def grammar_continuous_with_arbitrary_end(sequence: list[str], quote: str = '"'):
