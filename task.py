@@ -10,7 +10,7 @@ from llama_cpp import LlamaGrammar
 from tqdm import tqdm
 
 from models import Llama2, OpenAI
-from utils import log_calls, logger
+from utils import ModelUsage, log_calls, logger
 
 CLASSIFICATION_PROMPT = """
 Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
@@ -33,8 +33,8 @@ class Task:
         test_dataset: str,
         *,
         use_grammar: bool,
-        validation_split: str = None,
-        test_split: str = None,
+        validation_split: str | None = None,
+        test_split: str | None = None,
     ) -> None:
         self.model = model
 
@@ -47,11 +47,11 @@ class Task:
         self.test_dataset = load_dataset(test_dataset, split=test_split)
 
     @abstractmethod
-    def predict(self, prompt: str, *args, **kwargs):
+    def predict(self, prompt: str, *args, **kwargs) -> tuple[str, ModelUsage]:
         pass
 
     @abstractmethod
-    def _evaluate(self, prompt: str, dataset):
+    def _evaluate(self, prompt: str, dataset) -> tuple[float, ModelUsage]:
         pass
 
     @log_calls("Evaluating validation dataset")
@@ -95,8 +95,8 @@ class SentimentAnalysis(Task):
         test_dataset: str,
         *,
         use_grammar: bool,
-        validation_split: str = None,
-        test_split: str = None,
+        validation_split: str | None = None,
+        test_split: str | None = None,
     ) -> None:
         super().__init__(
             model,
@@ -110,7 +110,7 @@ class SentimentAnalysis(Task):
     def predict(self, prompt: str, text: str):
         # run model for inference using grammar to constrain output
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
-        response = self.model(
+        response, usage = self.model(
             prompt=CLASSIFICATION_PROMPT.format(instruction=prompt, input=text),
             grammar=sa_grammar_fn() if self.use_grammar else None,
             chat=False if self.use_grammar else True,
@@ -121,17 +121,19 @@ class SentimentAnalysis(Task):
             response = response.strip()
         # input(f"*** PREDICTION***\n\tText: {text}\n\tSentiment: {response}")
 
-        return response
+        return response, usage
 
     def _evaluate(self, prompt: str, dataset: Dataset):
         sst2_labels = {"negative": 0, "positive": 1}
 
         results: DefaultDict[str, int] = defaultdict(int)
         dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
+        evaluation_usage = ModelUsage()
 
         for datum in dataset_iterator:
-            response = self.predict(prompt=prompt, text=datum["text"]).lower()
-
+            response, usage = self.predict(prompt=prompt, text=datum["text"])
+            response = response.lower()
+            evaluation_usage += usage
             if self.use_grammar:
                 # model output is from label space
                 answer_label = sst2_labels[response]
@@ -153,7 +155,7 @@ class SentimentAnalysis(Task):
             dataset_iterator.set_postfix(results)
 
         accuracy = results["correct"] / sum(results.values())
-        return accuracy
+        return accuracy, evaluation_usage
 
     @property
     def metric_name(self):
@@ -208,8 +210,8 @@ class QuestionAnswering(Task):
         test_dataset: str,
         *,
         use_grammar: bool,
-        validation_split: str = None,
-        test_split: str = None,
+        validation_split: str | None = None,
+        test_split: str | None = None,
     ) -> None:
         self.evaluation_prompt = """
         Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
@@ -239,7 +241,6 @@ class QuestionAnswering(Task):
 
     def predict(self, prompt: str, context: str, question: str):
         # run model for inference
-
         grammar = None
         if self.use_grammar:
             # context-sensitive grammar
@@ -253,7 +254,7 @@ class QuestionAnswering(Task):
                     exc_info=e,
                 )
 
-        response = self.model(
+        response, usage = self.model(
             prompt=self.evaluation_prompt.format(
                 instruction=prompt,
                 context=context,
@@ -268,9 +269,11 @@ class QuestionAnswering(Task):
             response = response.strip()
         # input(f"*** PREDICTION***\n\tContext: {context}\n\tQuestion: {question}\n\tAnswer: {response}")
 
-        return response
+        return response, usage
 
     def _evaluate(self, prompt: str, dataset: Dataset):
+        evaluation_usage = ModelUsage()
+
         def replace_symbol_for_grammar(sample: Mapping):
             sample["context"] = sample["context"].replace("–", "-")
             sample["answers"]["text"] = [
@@ -288,9 +291,12 @@ class QuestionAnswering(Task):
         f1 = 0.0
         em = 0
         for datum in dataset_iterator:
-            answer = self.predict(
-                prompt, context=datum["context"], question=datum["question"]
+            answer, usage = self.predict(
+                prompt,
+                context=datum["context"],
+                question=datum["question"],
             ).lower()
+            evaluation_usage += usage
 
             num_samples += 1
             result = self.metric.compute(
@@ -304,7 +310,7 @@ class QuestionAnswering(Task):
                 {"f1": f1 / num_samples, "em": em / num_samples}
             )
 
-        return f1 / num_samples
+        return f1 / num_samples, evaluation_usage
 
     @property
     def metric_name(self):

@@ -4,10 +4,22 @@ from typing import Any
 import openai
 from llama_cpp import Llama
 
+from evo_types import ModelUsage
+
 current_directory = Path(__file__).resolve().parent
 
 
-class Llama2:
+class LLMModel:
+    chat: bool
+    model: Any
+
+    def __init__(self, chat: bool, model: Any):
+        self.usage = ModelUsage()
+        self.chat = chat
+        self.model = model
+
+
+class Llama2(LLMModel):
     """Loads and queries a Llama2 model."""
 
     def __init__(
@@ -20,12 +32,8 @@ class Llama2:
         verbose: bool = False,
         **kwargs
     ) -> None:
-        super().__init__()
-
-        self.chat = chat
-
         # initialize model
-        self.model = Llama(
+        model = Llama(
             model_path,
             chat_format="llama-2",
             verbose=verbose,
@@ -34,6 +42,7 @@ class Llama2:
             n_ctx=n_ctx,
             **kwargs,
         )
+        super().__init__(chat, model)
 
     def __call__(
         self,
@@ -42,12 +51,12 @@ class Llama2:
         stop: str = "</prompt>",
         max_tokens: int = 200,
         **kwargs: Any
-    ) -> str:
+    ) -> tuple[str, ModelUsage]:
         if chat is None:
             chat = self.chat
 
         if chat:
-            return self.model.create_chat_completion(
+            response = self.model.create_chat_completion(
                 # TODO add system message?
                 messages=[
                     {
@@ -58,23 +67,26 @@ class Llama2:
                 stop=stop,
                 max_tokens=max_tokens,
                 **kwargs,
-            )["choices"][0]["message"]["content"]
+            )
+            usage = ModelUsage(**response["usage"])
+            self.usage += usage
+            return response["choices"][0]["message"]["content"], usage
         else:
-            return self.model.create_completion(
+            response = self.model.create_completion(
                 prompt=prompt, stop=stop, max_tokens=max_tokens, **kwargs
-            )["choices"][0]["text"]
+            )
+            usage = ModelUsage(**response["usage"])
+            self.usage += usage
+            return response["choices"][0]["text"], usage
 
 
-class OpenAI:
+class OpenAI(LLMModel):
     """Queries an OpenAI model using its API."""
 
     def __init__(
         self, model: str, chat: bool = False, verbose: bool = False, **kwargs
     ) -> None:
-        super().__init__()
-
-        self.chat = chat
-        self.model = model
+        super().__init__(chat, model)
 
         # initialize model
         self.openai_client = openai.OpenAI(**kwargs)
@@ -86,36 +98,34 @@ class OpenAI:
         stop: str = "</prompt>",
         max_tokens: int = 200,
         **kwargs: Any
-    ) -> str:
+    ) -> tuple[str, ModelUsage]:
         if chat is None:
             chat = self.chat
 
         if chat:
-            return (
-                self.openai_client.chat.completions.create(
-                    model=self.model,
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": prompt,
-                        }
-                    ],
-                    stop=stop,
-                    max_tokens=max_tokens,
-                    **kwargs,
-                )
-                .choices[0]
-                .message.content
+            response = self.openai_client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": prompt,
+                    }
+                ],
+                stop=stop,
+                max_tokens=max_tokens,
+                **kwargs,
             )
+            usage = ModelUsage(**response.usage.__dict__)
+            self.usage += usage
+            return response.choices[0].message.content, usage
         else:
-            return (
-                self.openai_client.completions.create(
-                    model=self.model,
-                    prompt=prompt,
-                    stop=stop,
-                    max_tokens=max_tokens,
-                    **kwargs,
-                )
-                .choices[0]
-                .message.content
+            response = self.openai_client.completions.create(
+                model=self.model,
+                prompt=prompt,
+                stop=stop,
+                max_tokens=max_tokens,
+                **kwargs,
             )
+            usage = ModelUsage(**response.usage.__dict__)
+            self.usage += usage
+            return response.choices[0].message.content, usage

@@ -2,7 +2,6 @@ import inspect
 import json
 import logging
 import re
-from dataclasses import dataclass, field
 from functools import wraps
 from pathlib import Path
 from pprint import pformat
@@ -10,6 +9,7 @@ from textwrap import dedent, indent
 from typing import Any, Callable
 from uuid import uuid4
 
+from evo_types import EvoTypeEncoder, ModelUsage, Prompt
 from models import Llama2, OpenAI
 
 current_directory = Path(__file__).resolve().parent
@@ -23,7 +23,8 @@ Only return the name without any text before or after.""".strip()
 
 
 def initialize_run_directory(model: OpenAI | Llama2):
-    response = model(run_name_prompt, chat=True)
+    response, usage = model(run_name_prompt, chat=True)
+    model.usage -= usage
     run_name_match = re.search(r"^\w+$", response, re.MULTILINE)
     if run_name_match is None:
         run_name = uuid4().hex
@@ -110,33 +111,6 @@ class log_calls:
         return arguments
 
 
-@dataclass(frozen=True)
-class Prompt:
-    content: str
-    score: float
-    gen: int
-    id: str = field(default_factory=lambda: uuid4().hex)
-    meta: dict = field(default_factory=dict)
-
-    def __str__(self) -> str:
-        return self.content
-
-    def __hash__(self) -> int:
-        return (
-            hash(self.content)
-            + hash(self.score)
-            + hash(self.gen)
-            + hash(frozenset(self.meta.items()))
-        )
-
-
-class PromptEncoder(json.JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, Prompt):
-            return obj.__dict__
-        return json.JSONEncoder.default(self, obj)
-
-
 def save_snapshot(
     run_directory: Path,
     all_prompts: list[Prompt],
@@ -146,9 +120,10 @@ def save_snapshot(
     N: int,
     task,
     model: Llama2 | OpenAI,
+    evaluation_usage: ModelUsage,
+    evolution_usage: ModelUsage,
     run_options: dict[str, Any],
 ):
-    import json
 
     with open(run_directory / "snapshot.json", "w") as f:
         json.dump(
@@ -166,11 +141,13 @@ def save_snapshot(
                     "use_grammar": task.use_grammar,
                 },
                 "model": {"name": model.__class__.__name__},
+                "evaluation_usage": evaluation_usage,
+                "evolution_usage": evolution_usage,
                 "run_options": run_options,
             },
             f,
             indent=4,
-            cls=PromptEncoder,
+            cls=EvoTypeEncoder,
         )
 
 

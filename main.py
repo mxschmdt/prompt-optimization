@@ -1,6 +1,5 @@
 import os
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
@@ -8,9 +7,10 @@ from numpy.random import choice
 from tqdm import trange
 
 from cli import argument_parser
+from evo_types import ModelUsage, Prompt
 from models import Llama2, OpenAI
 from task import QuestionAnswering, SentimentAnalysis
-from utils import Prompt, initialize_run_directory, log_calls, logger, save_snapshot
+from utils import initialize_run_directory, log_calls, logger, save_snapshot
 
 
 def conv2bool(_str: Any):
@@ -25,8 +25,6 @@ def conv2bool(_str: Any):
 
 load_dotenv()
 
-current_directory = Path(__file__).resolve().parent
-
 PARAPHRASE_PROMPT = """
 Below is an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>.
 
@@ -40,13 +38,15 @@ Below is an instruction that describes a task. Write a response that paraphrases
 
 @log_calls("Paraphrasing prompts")
 def paraphrase_prompts(prompt: str, n: int):
+    total_usage = ModelUsage()
     paraphrases = []
     for _ in range(n):
-        paraphrase = evolution_model(
+        paraphrase, usage = evolution_model(
             prompt=PARAPHRASE_PROMPT.format(instruction=prompt)
         )
+        total_usage += usage
         paraphrases.append(paraphrase)
-    return paraphrases
+    return paraphrases, usage
 
 
 @log_calls("Performing selection")
@@ -100,18 +100,18 @@ def evolution_ga(prompt1: str, prompt2: str):
     #   in which random alterations are made to some of its content.
     # Based on this two-step process, we design instructions, guiding LLMs to
     # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
-    evolved_prompt = evolution_model(
+    evolved_prompt, usage = evolution_model(
         prompt=GA_PROMPT.format(prompt1=prompt1, prompt2=prompt2)
     )
     if "<prompt>" in evolved_prompt:
         evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
-    return evolved_prompt
+    return evolved_prompt, usage
 
 
 @log_calls("Performing prompt evolution using DE")
 def evolution_de(prompt1: str, prompt2: str, basic_prompt: str, best_prompt: str):
     # TODO add comment from paper
-    evolved_prompt = evolution_model(
+    evolved_prompt, usage = evolution_model(
         prompt=DE_PROMPT.format(
             prompt1=prompt1,
             prompt2=prompt2,
@@ -121,7 +121,7 @@ def evolution_de(prompt1: str, prompt2: str, basic_prompt: str, best_prompt: str
     )
     if "<prompt>" in evolved_prompt:
         evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
-    return evolved_prompt
+    return evolved_prompt, usage
 
 
 @log_calls("Updating prompts")
@@ -146,13 +146,18 @@ def update(prompts: list[str], N: int):
 
 
 def run_episode(evo_alg_str: str, debug: bool = False):
+    # model usage for evolution of prompts
+    evolution_usage = ModelUsage()
+    # model usage for evaluating prompts
+    evaluation_usage = ModelUsage()
     # Algorithm 1 Discrete prompt optimization: EVOPROMPT
 
     # Require:
     # - Size of population
     N = 3 if debug else 10
     # - Initial prompts P0 = {p1, p2, . . . , pN }
-    paraphrases = paraphrase_prompts(task.base_prompt, n=N - 1)
+    paraphrases, usage = paraphrase_prompts(task.base_prompt, n=N - 1)
+    evolution_usage += usage
     # the initial population
     initial_population = [task.base_prompt] + paraphrases
 
@@ -166,15 +171,17 @@ def run_episode(evo_alg_str: str, debug: bool = False):
 
     # Line 1: Initial evaluation scores: S0 ← {si = fD (pi )|i ∈ [1, N ]}
     # the current population's scores
-    population_scores = [f_D(p) for p in initial_population]
+    initial_population_scores: list[float] = [f_D(p) for p in initial_population]
 
     # all_prompts contains a list of Prompt objects that took part in this run at some time
     # converting prompts to Prompt object
     all_prompts: dict[str, Prompt] = {
         prompt.id: prompt
         for prompt in [
-            Prompt(p, score=score, gen=0)
-            for (p, score) in zip(initial_population, population_scores)
+            Prompt(p, score=score, gen=0, usage=usage)
+            for (p, (score, usage)) in zip(
+                initial_population, initial_population_scores
+            )
         ]
     }
 
@@ -207,20 +214,22 @@ def run_episode(evo_alg_str: str, debug: bool = False):
             # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
             # p′i ←Evo(pr1,...,prk)
             if evo_alg_str == "ga":
-                p_i = evolution_ga(pr1, pr2)
+                p_i, usage = evolution_ga(pr1, pr2)
             elif evo_alg_str == "de":
-                p_i = evolution_de(
+                p_i, usage = evolution_de(
                     pr1,
                     pr2,
                     prompts_current_evolution[i],
                     best_prompt_current_evolution,
                 )
+            evolution_usage += usage
 
             # Line 5: Evaluation
             # s′_i ← f(p′i,D)
-            s_i = f_D(p_i)
+            s_i, usage = f_D(p_i)
+            evaluation_usage += usage
 
-            evolved_prompt = Prompt(content=p_i, score=s_i, gen=t)
+            evolved_prompt = Prompt(content=p_i, score=s_i, gen=t, usage=usage)
 
             # keep track of genealogy
             family_tree[evolved_prompt.id] = (pr1.id, pr2.id)
@@ -258,6 +267,8 @@ def run_episode(evo_alg_str: str, debug: bool = False):
         N,
         task,
         evolution_model,
+        evaluation_usage,
+        evolution_usage,
         options.__dict__,
     )
     # Line 8: Return the best prompt, p∗, among the final population PT :
