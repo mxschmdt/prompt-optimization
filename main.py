@@ -36,8 +36,8 @@ def paraphrase_prompts(prompt: str, n: int):
         paraphrase, usage = evolution_model(
             system_message=PARAPHRASE_PROMPT,
             prompt=prompt,
-            prompt_prefix=" Instruction: \"",
-            prompt_suffix="\"",
+            prompt_prefix=' Instruction: "',
+            prompt_suffix='"',
         )
         total_usage += usage
         if "<prompt>" in paraphrase:
@@ -64,7 +64,10 @@ def selection(prompts):
         selection_probabilities = [score / sum(scores) for score in scores]
     return choice(prompts, size=2, replace=False, p=selection_probabilities)
 
-SYSTEM_MESSAGE = "Please follow the instruction step-by-step to generate a better prompt."
+
+SYSTEM_MESSAGE = (
+    "Please follow the instruction step-by-step to generate a better prompt."
+)
 
 GA_PROMPT = """
 1. Cross over the following prompts and generate a new prompt:
@@ -98,7 +101,7 @@ def evolution_ga(prompt1: str, prompt2: str):
     # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
     evolved_prompt, usage = evolution_model(
         system_message=SYSTEM_MESSAGE,
-        prompt=GA_PROMPT.format(prompt1=prompt1, prompt2=prompt2)
+        prompt=GA_PROMPT.format(prompt1=prompt1, prompt2=prompt2),
     )
     if "<prompt>" in evolved_prompt:
         evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
@@ -115,7 +118,7 @@ def evolution_de(prompt1: str, prompt2: str, basic_prompt: str, best_prompt: str
             prompt2=prompt2,
             prompt3=best_prompt,
             basic_prompt=basic_prompt,
-        )
+        ),
     )
     if "<prompt>" in evolved_prompt:
         evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]

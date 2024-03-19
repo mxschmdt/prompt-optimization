@@ -23,7 +23,7 @@ Only return the name without any text before or after.""".strip()
 
 
 def initialize_run_directory(model: OpenAI | Llama2):
-    response, usage = model(run_name_prompt, chat=True)
+    response, usage = model(None, run_name_prompt, chat=True)
     model.usage -= usage
     run_name_match = re.search(r"^\w+$", response, re.MULTILINE)
     if run_name_match is None:
@@ -31,6 +31,7 @@ def initialize_run_directory(model: OpenAI | Llama2):
     else:
         run_name = run_name_match.group(0)
     run_directory = current_directory / f"runs/{run_name}"
+    # TODO what if name exists?
     run_directory.mkdir(parents=True, exist_ok=False)
     file_handler = logging.FileHandler(run_directory / "output.log")
     file_handler.setLevel(logging.DEBUG)

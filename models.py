@@ -1,3 +1,4 @@
+from abc import abstractmethod
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,22 @@ class LLMModel:
         self.chat = chat
         self.model = model
 
+    @abstractmethod
+    def __call__(
+        self,
+        system_message: str | None,
+        prompt: str,
+        *,
+        prompt_appendix: str,
+        prompt_prefix: str,
+        prompt_suffix: str,
+        chat: bool | None,
+        stop: str,
+        max_tokens: int,
+        **kwargs: Any,
+    ) -> Any:
+        pass
+
 
 class Llama2(LLMModel):
     """Loads and queries a Llama2 model."""
@@ -30,8 +47,9 @@ class Llama2(LLMModel):
         n_threads: int = 8,
         n_ctx: int = 4096,
         verbose: bool = False,
-        **kwargs
+        **kwargs,
     ) -> None:
+
         # initialize model
         model = Llama(
             model_path,
@@ -46,45 +64,58 @@ class Llama2(LLMModel):
 
     def __call__(
         self,
-        system_message: str,
+        system_message: str | None,
         prompt: str,
+        *,
         prompt_appendix: str = "",
         prompt_prefix: str = "",
         prompt_suffix: str = "",
         chat: bool | None = None,
         stop: str = "</prompt>",
         max_tokens: int = 200,
-        **kwargs: Any
+        **kwargs: Any,
     ) -> tuple[str, ModelUsage]:
         if chat is None:
             chat = self.chat
 
         if chat:
-            response = self.model.create_chat_completion(
-                messages=[
+            messages = [
+                {
+                    "role": "user",
+                    "content": prompt_prefix + prompt + prompt_suffix + prompt_appendix,
+                }
+            ]
+            if system_message:
+                messages.insert(
+                    0,
                     {
                         "role": "system",
                         "content": system_message,
                     },
-                    {
-                        "role": "user",
-                        "content": prompt + prompt_appendix,
-                    }
-                ],
+                )
+            response = self.model.create_chat_completion(
+                messages=messages,
                 stop=stop,
                 max_tokens=max_tokens,
                 **kwargs,
             )
-            usage = ModelUsage(**response["usage"])
-            self.usage += usage
-            return response["choices"][0]["message"]["content"], usage
+            response_text = response["choices"][0]["message"]["content"]
         else:
             response = self.model.create_completion(
-                prompt=system_message + prompt_prefix + prompt + prompt_suffix + prompt_appendix, stop=stop, max_tokens=max_tokens, **kwargs
+                prompt=(system_message if system_message else "")
+                + prompt_prefix
+                + prompt
+                + prompt_suffix
+                + prompt_appendix,
+                stop=stop,
+                max_tokens=max_tokens,
+                **kwargs,
             )
-            usage = ModelUsage(**response["usage"])
-            self.usage += usage
-            return response["choices"][0]["text"], usage
+            response_text = response["choices"][0]["text"]
+        # input(f"Response: {response_text}")
+        usage = ModelUsage(**response["usage"])
+        self.usage += usage
+        return response_text, usage
 
 
 class OpenAI(LLMModel):
@@ -95,33 +126,46 @@ class OpenAI(LLMModel):
     ) -> None:
         super().__init__(chat, model)
 
-        # initialize model
+        # initialize client for API calls
         self.openai_client = openai.OpenAI(**kwargs)
 
     def __call__(
         self,
+        system_message: str | None,
         prompt: str,
-        chat: bool = None,
+        *,
+        prompt_appendix: str = "",
+        prompt_prefix: str = "",
+        prompt_suffix: str = "",
+        chat: bool | None = None,
         stop: str = "</prompt>",
         max_tokens: int = 200,
-        **kwargs: Any
+        **kwargs: Any,
     ) -> tuple[str, ModelUsage]:
         if chat is None:
             chat = self.chat
 
         if chat:
+            messages = [
+                {
+                    "role": "user",
+                    "content": prompt_prefix + prompt + prompt_suffix + prompt_appendix,
+                }
+            ]
+            if system_message:
+                messages.insert(
+                    0,
+                    {
+                        "role": "system",
+                        "content": system_message,
+                    },
+                )
             response = self.openai_client.chat.completions.create(
-                    model=self.model,
-                    messages=[
-                        # TODO consider system message
-                        {
-                            "role": "user",
-                            "content": prompt,
-                        }
-                    ],
-                    stop=stop,
-                    max_tokens=max_tokens,
-                    **kwargs,
+                model=self.model,
+                messages=messages,
+                stop=stop,
+                max_tokens=max_tokens,
+                **kwargs,
             )
             usage = ModelUsage(**response.usage.__dict__)
             self.usage += usage
@@ -129,7 +173,11 @@ class OpenAI(LLMModel):
         else:
             response = self.openai_client.completions.create(
                 model=self.model,
-                prompt=prompt,
+                prompt=(system_message if system_message else "")
+                + prompt_prefix
+                + prompt
+                + prompt_suffix
+                + prompt_appendix,
                 stop=stop,
                 max_tokens=max_tokens,
                 **kwargs,

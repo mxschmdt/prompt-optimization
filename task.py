@@ -12,7 +12,7 @@ from tqdm import tqdm
 from models import Llama2, OpenAI
 from utils import ModelUsage, log_calls, logger
 
-CLASSIFICATION_PROMPT = """
+SYSTEM_MESSAGE = """
 You are given an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
 """
 
@@ -103,11 +103,10 @@ class SentimentAnalysis(Task):
         # run model for inference using grammar to constrain output
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
         response, usage = self.model(
-            system_message=CLASSIFICATION_PROMPT,
+            system_message=SYSTEM_MESSAGE,
             prompt=prompt,
-            prompt_appendix="\nInput: " + "\"" + text + "\"",
+            prompt_appendix="\nInput: " + '"' + text + '"',
             grammar=sa_grammar_fn() if self.use_grammar else None,
-            chat=False if self.use_grammar else True,
         )
 
         if not self.use_grammar:
@@ -207,20 +206,6 @@ class QuestionAnswering(Task):
         validation_split: str | None = None,
         test_split: str | None = None,
     ) -> None:
-        self.evaluation_prompt = """
-        Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
-
-        ### Instruction:
-        {instruction}
-
-        ### Context:
-        {context}
-
-        ### Question:
-        {question}
-
-        ### Response:
-        """
 
         self.metric = load_metric("squad")
 
@@ -249,13 +234,17 @@ class QuestionAnswering(Task):
                 )
 
         response, usage = self.model(
-            prompt=self.evaluation_prompt.format(
-                instruction=prompt,
-                context=context,
-                question=question,
-            ),
+            system_message=SYSTEM_MESSAGE,
+            prompt=prompt,
+            prompt_appendix="\nContext: "
+            + '"'
+            + context
+            + '"'
+            + "\nQuestion: "
+            + '"'
+            + question
+            + '"',
             grammar=grammar,
-            chat=False if self.use_grammar else True,
         )
 
         if not self.use_grammar:
@@ -289,7 +278,9 @@ class QuestionAnswering(Task):
                 prompt,
                 context=datum["context"],
                 question=datum["question"],
-            ).lower()
+            )
+            # TODO check if answer is lower-cased in metric computation
+
             evaluation_usage += usage
 
             num_samples += 1
@@ -313,4 +304,4 @@ class QuestionAnswering(Task):
     @property
     def base_prompt(self):
         # TODO find good prompt
-        return """In this task, you are given contexts with questions. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""
+        return """In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""
