@@ -4,8 +4,7 @@ from typing import Any
 
 import openai
 from llama_cpp import Llama
-
-from evo_types import ModelUsage
+from opt_types import ModelUsage
 
 current_directory = Path(__file__).resolve().parent
 

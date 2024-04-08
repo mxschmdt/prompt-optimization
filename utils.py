@@ -10,8 +10,8 @@ from textwrap import dedent, indent
 from typing import Any, Callable
 from uuid import uuid4
 
-from evo_types import EvoTypeEncoder, ModelUsage, Prompt
 from models import Llama2, OpenAI
+from opt_types import ModelUsage, OptTypeEncoder, Prompt
 
 current_directory = Path(__file__).resolve().parent
 logger = logging.getLogger("test-classifier")
@@ -34,6 +34,7 @@ The parts should be separated by underscores and contain only lowercase.
 Only return the name without any text before or after.""".strip()
 
 RUNS_DIR = current_directory / "runs"
+
 
 def initialize_run_directory(model: OpenAI | Llama2):
     response, usage = model(None, run_name_prompt, chat=True)
@@ -163,7 +164,7 @@ def save_snapshot(
             },
             f,
             indent=4,
-            cls=EvoTypeEncoder,
+            cls=OptTypeEncoder,
         )
 
 

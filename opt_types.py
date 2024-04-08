@@ -2,8 +2,6 @@ import json
 from dataclasses import dataclass, field, is_dataclass
 from uuid import uuid4
 
-from llama_cpp.llama_types import CompletionUsage
-
 
 @dataclass(frozen=True)
 class ModelUsage:
@@ -31,24 +29,20 @@ class ModelUsage:
 class Prompt:
     content: str
     score: float
-    gen: int
     usage: ModelUsage
-    id: str = field(default_factory=lambda: uuid4().hex)
     meta: dict = field(default_factory=dict)
+    id: str = field(default_factory=lambda: uuid4().hex)
 
     def __str__(self) -> str:
         return self.content
 
     def __hash__(self) -> int:
         return (
-            hash(self.content)
-            + hash(self.score)
-            + hash(self.gen)
-            + hash(frozenset(self.meta.items()))
+            hash(self.content) + hash(self.score) + hash(frozenset(self.meta.items()))
         )
 
 
-class EvoTypeEncoder(json.JSONEncoder):
+class OptTypeEncoder(json.JSONEncoder):
     def default(self, obj):
         if is_dataclass(obj):
             return obj.__dict__

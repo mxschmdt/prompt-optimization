@@ -7,9 +7,8 @@ from typing import DefaultDict, Mapping, Union
 from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
-from tqdm import tqdm
-
 from models import Llama2, OpenAI
+from tqdm import tqdm
 from utils import ModelUsage, log_calls, logger
 
 SYSTEM_MESSAGE = """
@@ -47,6 +46,7 @@ class Task:
         pass
 
     @log_calls("Evaluating validation dataset")
+    @lru_cache(maxsize=None)
     def evaluate_validation(self, prompt: str):
         return self._evaluate(prompt, self.validation_dataset)
 
@@ -262,9 +262,15 @@ class QuestionAnswering(Task):
                 "\u2013": "-",
                 "\u2014": "-",
             }
-            symbol_replacement_mapping = dict((re.escape(k), v) for k, v in symbol_replacement_mapping.items()) 
-            symbol_replacement_pattern = re.compile("|".join(symbol_replacement_mapping.keys()))
-            replace_fn = lambda text: symbol_replacement_pattern.sub(lambda m: symbol_replacement_mapping[re.escape(m.group(0))], text)
+            symbol_replacement_mapping = dict(
+                (re.escape(k), v) for k, v in symbol_replacement_mapping.items()
+            )
+            symbol_replacement_pattern = re.compile(
+                "|".join(symbol_replacement_mapping.keys())
+            )
+            replace_fn = lambda text: symbol_replacement_pattern.sub(
+                lambda m: symbol_replacement_mapping[re.escape(m.group(0))], text
+            )
             sample["context"] = replace_fn(sample["context"])
             sample["answers"]["text"] = [
                 replace_fn(text) for text in sample["answers"]["text"]
