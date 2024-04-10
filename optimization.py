@@ -89,9 +89,9 @@ class PromptOptimization:
     def get_prompts(self, prompt_ids: list[str]):
         return [self.get_prompt(p_id) for p_id in prompt_ids]
 
-    def init_run(self, num_initial_prompts: int) -> tuple[list[Prompt], ModelUsage]:
+    def init_run(self, num_initial_prompts: int) -> tuple[list[Prompt], ModelUsage, ModelUsage]:
         # - Initial prompts P0 = {p1, p2, . . . , pN }
-        paraphrases, usage = paraphrase_prompts(
+        paraphrases, paraphrase_usage = paraphrase_prompts(
             self.evolution_model, self.task.base_prompt, n=num_initial_prompts - 1
         )
 
@@ -102,7 +102,8 @@ class PromptOptimization:
         )
 
         # accumulate usage
+        evaluation_usage = ModelUsage()
         for prompt in initial_prompts:
-            usage += prompt.usage
+            evaluation_usage += prompt.usage
 
-        return initial_prompts, usage
+        return initial_prompts, paraphrase_usage, evaluation_usage

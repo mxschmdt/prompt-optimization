@@ -2,7 +2,7 @@ from abc import abstractmethod
 
 from models import LLMModel
 from numpy.random import choice
-from opt_types import Prompt
+from opt_types import ModelUsage, Prompt
 from optimization import PromptOptimization
 from task import Task
 from tqdm import trange
@@ -93,9 +93,16 @@ class EvolutionAlgorithm(PromptOptimization):
             self.population_size = 3
             num_iterations = 2
 
+        # model usage for evaluation of prompts
+        total_evaluation_usage = ModelUsage()
+        # model usage for evolution of prompts
+        total_evolution_usage = ModelUsage()
+
         run_directory = initialize_run_directory(self.evolution_model)
 
-        initial_prompts, _ = self.init_run(self.population_size)
+        initial_prompts, evolution_usage, evaluation_usage = self.init_run(self.population_size)
+        total_evaluation_usage += evaluation_usage
+        total_evolution_usage += evolution_usage
 
         # Algorithm 1 Discrete prompt optimization: EVOPROMPT
 
@@ -116,14 +123,16 @@ class EvolutionAlgorithm(PromptOptimization):
 
                 # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
                 # p′i ←Evo(pr1,...,prk)
-                p_i, _ = self.evolve(
+                p_i, evolution_usage = self.evolve(
                     pr1,
                     pr2,
                     prompts_current_evolution=prompts_current_evolution,
                     current_iteration=i,
                 )
+                total_evolution_usage += evolution_usage
 
                 evolved_prompt = self.add_prompt(p_i, (pr1, pr2), {"gen": t})
+                evaluation_usage += evolved_prompt.usage
 
                 new_evolutions.append(evolved_prompt)
             # Line 6: Update based on the evaluation scores
@@ -144,9 +153,9 @@ class EvolutionAlgorithm(PromptOptimization):
             self.task,
             self.evolution_model,
             # model usage for evaluating prompts
-            self.evaluation_model.usage,
+            total_evaluation_usage,
             # model usage for evolution of prompts
-            self.evolution_model.usage,
+            total_evolution_usage,
             add_snapshot_dict,
         )
         # Line 8: Return the best prompt, p∗, among the final population PT :
@@ -155,8 +164,11 @@ class EvolutionAlgorithm(PromptOptimization):
         logger.info(f"Best prompt: {p}")
 
         # We pick the prompt with the highest score on the development set and report its score on the testset.
-        test_performance = self.task.evaluate_test(p.content)
-        logger.info(f"Best prompt on test set: {test_performance}")
+        test_performance, _ = self.task.evaluate_test(p.content)
+        logger.info("Best prompt on test set: %s", test_performance)
+        logger.info("Usage (evolution model / evaluation model / total): %s / %s / %s", total_evolution_usage, total_evaluation_usage, total_evolution_usage + total_evaluation_usage)
+
+        return total_evolution_usage, total_evaluation_usage
 
 
 class GeneticAlgorithm(EvolutionAlgorithm):
