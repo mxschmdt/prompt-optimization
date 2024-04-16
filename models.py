@@ -1,12 +1,37 @@
 from abc import abstractmethod
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import openai
 from llama_cpp import Llama
 from opt_types import ModelUsage
 
 current_directory = Path(__file__).resolve().parent
+
+
+MODELS = {}
+
+
+def register_model(name: str):
+    def wrapper(f: Callable):
+        global MODELS
+        if name in MODELS:
+            raise ValueError("Cannot register model class %s: already exists", name)
+        MODELS[name] = f
+
+        return f
+
+    return wrapper
+
+
+def get_models():
+    return MODELS
+
+
+def get_model_init(name: str):
+    if name not in MODELS:
+        raise ValueError("Model %s does not exist", name)
+    return MODELS[name]
 
 
 class LLMModel:
@@ -35,6 +60,7 @@ class LLMModel:
         pass
 
 
+@register_model("llama2")
 class Llama2(LLMModel):
     """Loads and queries a Llama2 model."""
 
@@ -117,11 +143,16 @@ class Llama2(LLMModel):
         return response_text, usage
 
 
+@register_model("openai")
 class OpenAI(LLMModel):
     """Queries an OpenAI model using its API."""
 
     def __init__(
-        self, model: str, chat: bool = False, verbose: bool = False, **kwargs
+        self,
+        model: str = "gpt-3.5-turbo",
+        chat: bool = False,
+        verbose: bool = False,
+        **kwargs,
     ) -> None:
         super().__init__(chat, model)
 

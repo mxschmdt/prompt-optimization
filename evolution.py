@@ -3,10 +3,10 @@ from abc import abstractmethod
 from models import LLMModel
 from numpy.random import choice
 from opt_types import ModelUsage, Prompt
-from optimization import PromptOptimization
+from optimization import PromptOptimization, save_snapshot
 from task import Task
 from tqdm import trange
-from utils import initialize_run_directory, log_calls, logger, save_snapshot
+from utils import initialize_run_directory, log_calls, logger
 
 SYSTEM_MESSAGE = (
     "Please follow the instruction step-by-step to generate a better prompt."
@@ -100,7 +100,9 @@ class EvolutionAlgorithm(PromptOptimization):
 
         run_directory = initialize_run_directory(self.evolution_model)
 
-        initial_prompts, evolution_usage, evaluation_usage = self.init_run(self.population_size)
+        initial_prompts, evolution_usage, evaluation_usage = self.init_run(
+            self.population_size
+        )
         total_evaluation_usage += evaluation_usage
         total_evolution_usage += evolution_usage
 
@@ -166,7 +168,12 @@ class EvolutionAlgorithm(PromptOptimization):
         # We pick the prompt with the highest score on the development set and report its score on the testset.
         test_performance, _ = self.task.evaluate_test(p.content)
         logger.info("Best prompt on test set: %s", test_performance)
-        logger.info("Usage (evolution model / evaluation model / total): %s / %s / %s", total_evolution_usage, total_evaluation_usage, total_evolution_usage + total_evaluation_usage)
+        logger.info(
+            "Usage (evolution model / evaluation model / total): %s / %s / %s",
+            total_evolution_usage,
+            total_evaluation_usage,
+            total_evolution_usage + total_evaluation_usage,
+        )
 
         return total_evolution_usage, total_evaluation_usage
 

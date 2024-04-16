@@ -8,8 +8,9 @@ from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
 from models import Llama2, OpenAI
+from opt_types import ModelUsage
 from tqdm import tqdm
-from utils import ModelUsage, log_calls, logger
+from utils import log_calls, logger
 
 SYSTEM_MESSAGE = """
 You are given an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.

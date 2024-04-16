@@ -4,7 +4,7 @@ from typing import Any
 from cli import argument_parser
 from dotenv import load_dotenv
 from evolution import DifferentialEvolution, GeneticAlgorithm
-from models import Llama2, OpenAI
+from models import Llama2, get_model_init
 from task import QuestionAnswering, SentimentAnalysis
 from utils import logger
 
@@ -25,26 +25,29 @@ if __name__ == "__main__":
     options = argument_parser.parse_args()
 
     # set up evolution model
+    model_init_fn = get_model_init(options.evolution_engine)
+    evolution_model = model_init_fn(
+        options.model,
+        chat=options.chat,
+    )
+
     match options.evolution_engine:
         case "llama2":
             logger.info("Using Llama2 client as the evolution engine")
-            evolution_model = Llama2(
-                model_path=options.model_path,
-                chat=options.chat,
-            )
-
         case "openai":
             logger.info("Using OpenAI client as the evolution engine")
-            evolution_model = OpenAI("gpt-3.5-turbo", chat=options.chat)
+
 
     # set up evaluation model
-    # NOTE currenty we always stick to Llama2 as evaluation model
+    # NOTE currenty we always stick to Llama2 as evaluation engine
+    # TODO allow to set separate engine and model for evaluation?
+    logger.info("Using Llama2 client as the evaluation engine")
     match options.evolution_engine:
         case "llama2":
             evaluation_model = evolution_model
         case "openai":
             evaluation_model = Llama2(
-                model_path=options.model_path,
+                model_path=options.model,
                 chat=options.chat,
             )
 
