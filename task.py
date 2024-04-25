@@ -1,23 +1,28 @@
 import re
 from abc import abstractmethod
-from collections import defaultdict
 from functools import lru_cache
-from typing import DefaultDict, Mapping, Union
+from typing import Union
 
 from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
+from tqdm import tqdm
+
 from models import Llama2, OpenAI
 from opt_types import ModelUsage
-from tqdm import tqdm
 from utils import log_calls, logger
 
 SYSTEM_MESSAGE = """
 You are given an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
 """
 
+DatasetDatum = dict
+
 
 class Task:
+    validation_dataset: Dataset
+    test_dataset: Dataset
+
     def __init__(
         self,
         model: Union[Llama2, OpenAI],
@@ -43,26 +48,50 @@ class Task:
         pass
 
     @abstractmethod
-    def _evaluate(self, prompt: str, dataset) -> tuple[float, ModelUsage]:
+    def _evaluate_sample(
+        self, prompt: str, datum: DatasetDatum
+    ) -> tuple[str, ModelUsage]:
         pass
+
+    @abstractmethod
+    def _aggregate_result(self, results: list) -> float:
+        pass
+
+    def evaluate(self, prompt: str, dataset: Dataset) -> tuple[float, ModelUsage]:
+        results: list = []
+        dataset_iterator: tqdm[DatasetDatum] = tqdm(
+            dataset, desc="evaluating prompt", leave=False
+        )
+        evaluation_usage = ModelUsage()
+
+        for datum in dataset_iterator:
+            result, usage = self._evaluate_sample(prompt, datum)
+            results.append(result)
+            current_metrics = self._aggregate_result(results)
+            dataset_iterator.set_postfix(
+                {self.metric_name: f"{current_metrics*100:.1f}%"}
+            )
+            evaluation_usage += usage
+
+        return self._aggregate_result(results), evaluation_usage
 
     @log_calls("Evaluating validation dataset")
     @lru_cache(maxsize=None)
     def evaluate_validation(self, prompt: str):
-        return self._evaluate(prompt, self.validation_dataset)
+        return self.evaluate(prompt, self.validation_dataset)
 
     @log_calls("Evaluating test dataset")
     def evaluate_test(self, prompt: str):
-        return self._evaluate(prompt, self.test_dataset)
+        return self.evaluate(prompt, self.test_dataset)
 
     @property
     @abstractmethod
-    def metric_name(self):
+    def metric_name(self) -> str:
         pass
 
     @property
     @abstractmethod
-    def base_prompt(self):
+    def base_prompt(self) -> str:
         pass
 
 
@@ -117,39 +146,33 @@ class SentimentAnalysis(Task):
 
         return response, usage
 
-    def _evaluate(self, prompt: str, dataset: Dataset):
+    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
         sst2_labels = {"negative": 0, "positive": 1}
 
-        results: DefaultDict[str, int] = defaultdict(int)
-        dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
-        evaluation_usage = ModelUsage()
-
-        for datum in dataset_iterator:
-            response, usage = self.predict(prompt=prompt, text=datum["text"])
-            response = response.lower()
-            evaluation_usage += usage
-            if self.use_grammar:
-                # model output is from label space
-                answer_label = sst2_labels[response]
+        response, usage = self.predict(prompt=prompt, text=datum["text"])
+        response = response.lower()
+        if self.use_grammar:
+            # model output is from label space
+            answer_label = sst2_labels[response]
+        else:
+            answer_label = None
+            for label in sst2_labels.keys():
+                if label in response:
+                    answer_label = sst2_labels[label]
+                    break
             else:
-                answer_label = None
-                for label in sst2_labels.keys():
-                    if label in response:
-                        answer_label = sst2_labels[label]
-                        break
-                else:
-                    logger.warning(f"Invalid answer: {response}")
-                    results["failed"] += 1
-                    continue
+                logger.warning(f"Invalid answer: {response}")
+                return "failed"
 
-            classification_result = (
-                "incorrect" if answer_label != datum["label"] else "correct"
-            )
-            results[classification_result] += 1
-            dataset_iterator.set_postfix(results)
+        classification_result = (
+            "incorrect" if answer_label != datum["label"] else "correct"
+        )
+        return classification_result, usage
 
-        accuracy = results["correct"] / sum(results.values())
-        return accuracy, evaluation_usage
+    def _aggregate_result(self, results: list[str]) -> float:
+        num_correct_results = sum(1 for result in results if result == "correct")
+        accuracy = num_correct_results / len(results)
+        return accuracy
 
     @property
     def metric_name(self):
@@ -255,10 +278,26 @@ class QuestionAnswering(Task):
 
         return response, usage
 
-    def _evaluate(self, prompt: str, dataset: Dataset):
-        evaluation_usage = ModelUsage()
+    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
+        answer, usage = self.predict(
+            prompt,
+            context=datum["context"],
+            question=datum["question"],
+        )
+        # TODO check if answer is lower-cased in metric computation
 
-        def replace_symbol_for_grammar(sample: Mapping):
+        result = self.metric.compute(
+            predictions=[{"prediction_text": answer, "id": datum["id"]}],
+            references=[{"answers": datum["answers"], "id": datum["id"]}],
+        )
+
+        return result["f1"] / 100, usage
+
+    def _aggregate_result(self, results: list[float]) -> float:
+        return sum(results) / len(results)
+
+    def evaluate(self, prompt: str, dataset: Dataset) -> tuple[float, ModelUsage]:
+        def replace_symbol_for_grammar(sample: DatasetDatum):
             symbol_replacement_mapping = {
                 "\u2013": "-",
                 "\u2014": "-",
@@ -281,35 +320,7 @@ class QuestionAnswering(Task):
         if self.use_grammar:
             # NOTE: the LlamaGrammar has issues with symbol '–' therefore we replace all occurences with '-' (hyphen)
             dataset = dataset.map(replace_symbol_for_grammar, desc="Replacing symbols")
-
-        dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
-
-        num_samples = 0
-        f1 = 0.0
-        em = 0
-        for datum in dataset_iterator:
-            answer, usage = self.predict(
-                prompt,
-                context=datum["context"],
-                question=datum["question"],
-            )
-            # TODO check if answer is lower-cased in metric computation
-
-            evaluation_usage += usage
-
-            num_samples += 1
-            result = self.metric.compute(
-                predictions=[{"prediction_text": answer, "id": datum["id"]}],
-                references=[{"answers": datum["answers"], "id": datum["id"]}],
-            )
-            f1 += result["f1"]
-            em += result["exact_match"]
-
-            dataset_iterator.set_postfix(
-                {"f1": f1 / num_samples, "em": em / num_samples}
-            )
-
-        return f1 / num_samples, evaluation_usage
+        return super().evaluate(prompt, dataset)
 
     @property
     def metric_name(self):

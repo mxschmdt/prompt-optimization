@@ -87,7 +87,7 @@ class PromptOptimization:
         ]
 
     def get_prompt(self, prompt_id: str):
-        return self.all_prompt[prompt_id]
+        return self.all_prompts[prompt_id]
 
     def get_prompts(self, prompt_ids: list[str]):
         return [self.get_prompt(p_id) for p_id in prompt_ids]

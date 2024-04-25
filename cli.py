@@ -25,10 +25,13 @@ argument_parser.add_argument(
 argument_parser.add_argument(
     "--evolution-algorithm", "-a", type=str, choices=["ga", "de"], default="ga"
 )
-argument_parser.add_argument("--model", "-m", type=str)
 argument_parser.add_argument(
     "--task", "-t", type=str, required=True, choices=["sa", "qa"]
 )
 argument_parser.add_argument("--use-grammar", "-g", action="store_true")
 argument_parser.add_argument("--debug", "-d", action="store_true", default=None)
 argument_parser.add_argument("--chat", "-c", action="store_true")
+argument_parser.add_argument("--openai-model", "-m", type=str, default="gpt-3.5-turbo")
+argument_parser.add_argument(
+    "--llama-path", default="models/llama-2-13b-chat.Q5_K_M.gguf"
+)

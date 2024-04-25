@@ -1,8 +1,9 @@
 import os
 from typing import Any
 
-from cli import argument_parser
 from dotenv import load_dotenv
+
+from cli import argument_parser
 from evolution import DifferentialEvolution, GeneticAlgorithm
 from models import Llama2, get_model_init
 from task import QuestionAnswering, SentimentAnalysis
@@ -26,30 +27,23 @@ if __name__ == "__main__":
 
     # set up evolution model
     model_init_fn = get_model_init(options.evolution_engine)
-    evolution_model = model_init_fn(
-        options.model,
-        chat=options.chat,
-    )
+    evolution_model = model_init_fn(options)
 
     match options.evolution_engine:
         case "llama2":
-            logger.info("Using Llama2 client as the evolution engine")
+            logger.info("Using Llama2 as the evolution engine")
         case "openai":
-            logger.info("Using OpenAI client as the evolution engine")
-
+            logger.info(f"Using {options.openai_model} as the evolution engine")
 
     # set up evaluation model
     # NOTE currenty we always stick to Llama2 as evaluation engine
     # TODO allow to set separate engine and model for evaluation?
-    logger.info("Using Llama2 client as the evaluation engine")
+    logger.info("Using Llama2 as the evaluation engine")
     match options.evolution_engine:
         case "llama2":
             evaluation_model = evolution_model
         case "openai":
-            evaluation_model = Llama2(
-                model_path=options.model,
-                chat=options.chat,
-            )
+            evaluation_model = Llama2(options)
 
     # log cli arguments
     logger.info(

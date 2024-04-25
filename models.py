@@ -1,19 +1,45 @@
 from abc import abstractmethod
+from argparse import Namespace
 from pathlib import Path
 from typing import Any, Callable
 
 import openai
 from llama_cpp import Llama
+
 from opt_types import ModelUsage
 
 current_directory = Path(__file__).resolve().parent
 
 
-MODELS = {}
+class LLMModel:
+    chat: bool
+
+    def __init__(self, options: Namespace):
+        self.usage = ModelUsage()
+        self.chat = options.chat
+
+    @abstractmethod
+    def __call__(
+        self,
+        system_message: str | None,
+        prompt: str,
+        *,
+        prompt_appendix: str,
+        prompt_prefix: str,
+        prompt_suffix: str,
+        chat: bool | None,
+        stop: str,
+        max_tokens: int,
+        **kwargs: Any,
+    ) -> Any:
+        pass
+
+
+MODELS: dict[str, type[LLMModel]] = {}
 
 
 def register_model(name: str):
-    def wrapper(f: Callable):
+    def wrapper(f: type[LLMModel]):
         global MODELS
         if name in MODELS:
             raise ValueError("Cannot register model class %s: already exists", name)
@@ -34,40 +60,13 @@ def get_model_init(name: str):
     return MODELS[name]
 
 
-class LLMModel:
-    chat: bool
-    model: Any
-
-    def __init__(self, chat: bool, model: Any):
-        self.usage = ModelUsage()
-        self.chat = chat
-        self.model = model
-
-    @abstractmethod
-    def __call__(
-        self,
-        system_message: str | None,
-        prompt: str,
-        *,
-        prompt_appendix: str,
-        prompt_prefix: str,
-        prompt_suffix: str,
-        chat: bool | None,
-        stop: str,
-        max_tokens: int,
-        **kwargs: Any,
-    ) -> Any:
-        pass
-
-
 @register_model("llama2")
 class Llama2(LLMModel):
     """Loads and queries a Llama2 model."""
 
     def __init__(
         self,
-        model_path: str,
-        chat: bool = False,
+        options: Namespace,
         n_gpu_layers: int = 60,
         n_threads: int = 8,
         n_ctx: int = 4096,
@@ -76,8 +75,8 @@ class Llama2(LLMModel):
     ) -> None:
 
         # initialize model
-        model = Llama(
-            model_path,
+        self.model = Llama(
+            options.llama_path,
             chat_format="llama-2",
             verbose=verbose,
             n_gpu_layers=n_gpu_layers,
@@ -85,7 +84,8 @@ class Llama2(LLMModel):
             n_ctx=n_ctx,
             **kwargs,
         )
-        super().__init__(chat, model)
+
+        super().__init__(options)
 
     def __call__(
         self,
@@ -149,12 +149,12 @@ class OpenAI(LLMModel):
 
     def __init__(
         self,
-        model: str = "gpt-3.5-turbo",
-        chat: bool = False,
+        options: Namespace,
         verbose: bool = False,
         **kwargs,
     ) -> None:
-        super().__init__(chat, model)
+        self.model_name = options.openai_model
+        super().__init__(options)
 
         # initialize client for API calls
         self.openai_client = openai.OpenAI(**kwargs)
@@ -191,7 +191,7 @@ class OpenAI(LLMModel):
                     },
                 )
             response = self.openai_client.chat.completions.create(
-                model=self.model,
+                model=self.model_name,
                 messages=messages,
                 stop=stop,
                 max_tokens=max_tokens,
