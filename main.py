@@ -4,9 +4,9 @@ from typing import Any
 from dotenv import load_dotenv
 
 from cli import argument_parser
-from evolution import DifferentialEvolution, GeneticAlgorithm
-from models import Llama2, get_model_init
-from task import QuestionAnswering, SentimentAnalysis
+from evolution import DifferentialEvolution, GeneticAlgorithm, get_optimizer_class
+from models import Llama2, LLMModel, OpenAI, get_model
+from task import QuestionAnswering, SentimentAnalysis, get_task
 from utils import logger
 
 load_dotenv()
@@ -26,8 +26,7 @@ if __name__ == "__main__":
     options = argument_parser.parse_args()
 
     # set up evolution model
-    model_init_fn = get_model_init(options.evolution_engine)
-    evolution_model = model_init_fn(options)
+    evolution_model = get_model(options.evolution_engine, options)
 
     match options.evolution_engine:
         case "llama2":
@@ -39,6 +38,7 @@ if __name__ == "__main__":
     # NOTE currenty we always stick to Llama2 as evaluation engine
     # TODO allow to set separate engine and model for evaluation?
     logger.info("Using Llama2 as the evaluation engine")
+    evaluation_model: LLMModel
     match options.evolution_engine:
         case "llama2":
             evaluation_model = evolution_model
@@ -61,40 +61,14 @@ if __name__ == "__main__":
                 f"'{os.getenv('EP_DEBUG')}' is not allowed for env variable EP_DEBUG."
             )
 
-    match options.task:
-        case "sa":
-            logger.info("Running with task sentiment analysis on dataset SetFit/sst2")
-            task = SentimentAnalysis(
-                evaluation_model,
-                "SetFit/sst2",
-                "SetFit/sst2",
-                use_grammar=options.use_grammar,
-                validation_split=f"validation[:{5 if debug else 200}]",
-                test_split="test[:20]" if debug else "test",
-            )
-        case "qa":
-            logger.info("Running with task question answering on dataset squad")
-            task = QuestionAnswering(
-                evaluation_model,
-                "squad",
-                "squad",
-                use_grammar=options.use_grammar,
-                validation_split=f"train[:{5 if debug else 200}]",
-                test_split="validation[:20]" if debug else "validation",
-            )
-        case _:
-            raise ValueError(
-                f"Task {options.task} does not exist. Choose from 'sa', 'qa'."
-            )
+    task = get_task(options.task, evaluation_model, options)
+    logger.info(
+        f"Running with task {task.__class__.__name__} on dataset {task.validation_dataset.info.dataset_name}"
+    )
 
     logger.info("Using evolutionary algorithm '%s'", options.evolution_algorithm)
 
-    # TODO allow to register algorithms and map to classes
-    if options.evolution_algorithm == "ga":
-        optimizer_class = GeneticAlgorithm
-    else:
-        optimizer_class = DifferentialEvolution
-
+    optimizer_class = get_optimizer_class(options.evolution_algorithm)
     optimizer = optimizer_class(
         population_size=10,
         task=task,

@@ -1,11 +1,12 @@
 from abc import abstractmethod
-from argparse import Namespace
+from argparse import ArgumentParser, Namespace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import openai
 from llama_cpp import Llama
 
+from cli import argument_parser
 from opt_types import ModelUsage
 
 current_directory = Path(__file__).resolve().parent
@@ -34,33 +35,12 @@ class LLMModel:
     ) -> Any:
         pass
 
-
-MODELS: dict[str, type[LLMModel]] = {}
-
-
-def register_model(name: str):
-    def wrapper(f: type[LLMModel]):
-        global MODELS
-        if name in MODELS:
-            raise ValueError("Cannot register model class %s: already exists", name)
-        MODELS[name] = f
-
-        return f
-
-    return wrapper
+    @classmethod
+    @abstractmethod
+    def register_arguments(cls, parser: ArgumentParser):
+        pass
 
 
-def get_models():
-    return MODELS
-
-
-def get_model_init(name: str):
-    if name not in MODELS:
-        raise ValueError("Model %s does not exist", name)
-    return MODELS[name]
-
-
-@register_model("llama2")
 class Llama2(LLMModel):
     """Loads and queries a Llama2 model."""
 
@@ -142,8 +122,14 @@ class Llama2(LLMModel):
         self.usage += usage
         return response_text, usage
 
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser):
+        group = parser.add_argument_group("Llama2 model arguments")
+        group.add_argument(
+            "--llama-path", default="models/llama-2-13b-chat.Q5_K_M.gguf"
+        )
 
-@register_model("openai")
+
 class OpenAI(LLMModel):
     """Queries an OpenAI model using its API."""
 
@@ -215,3 +201,26 @@ class OpenAI(LLMModel):
             usage = ModelUsage(**response.usage.__dict__)
             self.usage += usage
             return response.choices[0].text, usage
+
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser):
+        group = parser.add_argument_group("OpenAI model arguments")
+        group.add_argument("--openai-model", "-m", type=str, default="gpt-3.5-turbo")
+
+
+models = {model.__name__.lower(): model for model in LLMModel.__subclasses__()}
+for name, model in models.items():
+    model.register_arguments(argument_parser)
+
+
+def get_model(name: str, options: Namespace):
+    if name not in models:
+        raise ValueError("Model %s does not exist", name)
+    return models[name](options)
+
+
+argument_group = argument_parser.add_argument_group("Model arguments")
+argument_group.add_argument(
+    "--evolution-engine", "-e", type=str, choices=models.keys(), default="llama2"
+)
+argument_group.add_argument("--chat", "-c", action="store_true")

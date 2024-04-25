@@ -1,5 +1,6 @@
 import re
 from abc import abstractmethod
+from argparse import Namespace
 from functools import lru_cache
 from typing import Union
 
@@ -8,7 +9,8 @@ from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
 from tqdm import tqdm
 
-from models import Llama2, OpenAI
+from cli import argument_parser
+from models import Llama2, LLMModel, OpenAI
 from opt_types import ModelUsage
 from utils import log_calls, logger
 
@@ -20,6 +22,7 @@ DatasetDatum = dict
 
 
 class Task:
+    shorthand: str
     validation_dataset: Dataset
     test_dataset: Dataset
 
@@ -67,9 +70,9 @@ class Task:
         for datum in dataset_iterator:
             result, usage = self._evaluate_sample(prompt, datum)
             results.append(result)
-            current_metrics = self._aggregate_result(results)
+            current_metric = self._aggregate_result(results)
             dataset_iterator.set_postfix(
-                {self.metric_name: f"{current_metrics*100:.1f}%"}
+                {self.metric_name: f"{current_metric*100:.1f}%"}
             )
             evaluation_usage += usage
 
@@ -109,24 +112,16 @@ def sa_grammar_fn(verbose: bool = False):
 
 
 class SentimentAnalysis(Task):
+    shorthand = "sa"
 
-    def __init__(
-        self,
-        model,
-        validation_dataset: str,
-        test_dataset: str,
-        *,
-        use_grammar: bool,
-        validation_split: str | None = None,
-        test_split: str | None = None,
-    ) -> None:
+    def __init__(self, model, options: Namespace):
         super().__init__(
             model,
-            validation_dataset,
-            test_dataset,
-            use_grammar=use_grammar,
-            validation_split=validation_split,
-            test_split=test_split,
+            validation_dataset="SetFit/sst2",
+            test_dataset="SetFit/sst2",
+            use_grammar=options.use_grammar,
+            validation_split=f"validation[:{5 if options.debug else 200}]",
+            test_split="test[:20]" if options.debug else "test",
         )
 
     def predict(self, prompt: str, text: str):
@@ -219,27 +214,19 @@ def qa_grammar_fn(context: str, verbose: bool = False):
 
 
 class QuestionAnswering(Task):
+    shorthand = "qa"
 
-    def __init__(
-        self,
-        model,
-        validation_dataset: str,
-        test_dataset: str,
-        *,
-        use_grammar: bool,
-        validation_split: str | None = None,
-        test_split: str | None = None,
-    ) -> None:
+    def __init__(self, model, options: Namespace):
 
         self.metric = load_metric("squad")
 
         super().__init__(
             model,
-            validation_dataset,
-            test_dataset,
-            use_grammar=use_grammar,
-            validation_split=validation_split,
-            test_split=test_split,
+            "squad",
+            "squad",
+            use_grammar=options.use_grammar,
+            validation_split=f"train[:{5 if options.debug else 200}]",
+            test_split="validation[:20]" if options.debug else "validation",
         )
 
     def predict(self, prompt: str, context: str, question: str):
@@ -330,3 +317,20 @@ class QuestionAnswering(Task):
     def base_prompt(self):
         # TODO find good prompt
         return """In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""
+
+
+tasks = {task.shorthand: task for task in Task.__subclasses__()}
+
+
+def get_task(name: str, evaluation_model: LLMModel, options: Namespace):
+    if name not in tasks:
+        raise ValueError("Model %s does not exist", name)
+    return tasks[name](evaluation_model, options)
+
+
+argument_parser.add_argument("--debug", "-d", action="store_true", default=None)
+argument_group = argument_parser.add_argument_group("Task arguments")
+argument_group.add_argument("--use-grammar", "-g", action="store_true")
+argument_group.add_argument(
+    "--task", "-t", type=str, required=True, choices=["sa", "qa"]
+)
