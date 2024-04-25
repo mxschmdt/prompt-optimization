@@ -169,7 +169,7 @@ class EvolutionAlgorithm(PromptOptimization):
         logger.info(f"Best prompt: {p}")
 
         # We pick the prompt with the highest score on the development set and report its score on the testset.
-        test_performance, _ = self.task.evaluate_test(p.content)
+        test_performance, _, _ = self.task.evaluate_test(p.content)
         logger.info("Best prompt on test set: %s", test_performance)
         logger.info(
             "Usage (evolution model / evaluation model / total): %s / %s / %s",

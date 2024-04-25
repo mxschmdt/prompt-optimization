@@ -23,7 +23,14 @@ You are given an instruction that describes a task, paired with an input that pr
 DatasetDatum = dict
 
 
-class MomentBasedStopping:
+class EarlyStoppingMonitor:
+
+    @abstractmethod
+    def update(self, score: float) -> bool:
+        raise NotImplementedError
+
+
+class MomentBasedStopping(EarlyStoppingMonitor):
     """
     Watch the first derivative (moment) of the metric to determine when to stop.
     """
@@ -45,18 +52,60 @@ class MomentBasedStopping:
 
     def update(self, score: float) -> bool:
         # caclulate the current moment (dx/dt)
+        self.num_calls += 1
+        if self.num_calls < self.start_after:
+            return False
+
         self.moment_magnitudes.append(abs(score - self.last_score))
         self.last_score = score
-        self.num_calls += 1
-
-        if (
-            self.num_calls < self.start_after
-            or len(self.moment_magnitudes) < self.patience
-        ):
+        if len(self.moment_magnitudes) < self.patience:
             return False
-        print(mean(self.moment_magnitudes))
 
         if mean(self.moment_magnitudes) < self.min_moment_magnitude:
+            return True
+
+        return False
+
+
+class ParentBaselineBasedStopping(EarlyStoppingMonitor):
+
+    def __init__(
+        self,
+        parent_histories: list[list[float]],
+        *,
+        patience: int = 10,
+        start_after: int = 20,
+        min_improvement: float = 0.001,
+    ):
+        self.parent_histories = parent_histories
+        self.patience = patience
+        self.start_after = start_after
+        self.min_improvement = min_improvement
+        self.num_calls = 0
+        self.improvement_memory = deque(maxlen=patience)
+
+    def update(self, score: float) -> bool:
+        self.num_calls += 1
+        if self.num_calls < self.start_after:
+            return False
+
+        parent_values = [  # get the metric value of the parents at the current step
+            (
+                parent_history[self.num_calls - 1]
+                if len(parent_history) >= self.num_calls
+                else parent_history[-1]  # extend with last value
+            )
+            for parent_history in self.parent_histories
+        ]
+        self.improvement_memory.append(
+            score - max(parent_values)  # compare with the best parent
+        )
+
+        if len(self.improvement_memory) < self.patience:
+            return False
+
+        if max(self.improvement_memory) < self.min_improvement:
+            # if the highest improvement is less than the minimum improvement, we stop
             return True
 
         return False
@@ -101,16 +150,31 @@ class Task:
     def _aggregate_result(self, results: list) -> float:
         pass
 
-    def evaluate(self, prompt: str, dataset: Dataset) -> tuple[float, ModelUsage]:
-        early_stopping = MomentBasedStopping(
-            patience=len(dataset) // 20,
-            start_after=len(dataset) // 5,
-        )
+    def evaluate(
+        self,
+        prompt: str,
+        dataset: Dataset,
+        parent_histories: list[list[float]] | None = None,
+    ) -> tuple[float, ModelUsage, list[float]]:
+
+        early_stopping: EarlyStoppingMonitor
+        early_stopping_params = {
+            "patience": max(len(dataset) // 20, 5),
+            "start_after": max(len(dataset) // 5, 5),
+        }
+        if parent_histories is not None:
+            early_stopping = ParentBaselineBasedStopping(
+                parent_histories, **early_stopping_params
+            )
+        else:
+            early_stopping = MomentBasedStopping(**early_stopping_params)
+
         results: list = []
         dataset_iterator: tqdm[DatasetDatum] = tqdm(
             dataset, desc="evaluating prompt", leave=False
         )
         evaluation_usage = ModelUsage()
+        evaluation_history = []
 
         for datum in dataset_iterator:
             result, usage = self._evaluate_sample(prompt, datum)
@@ -120,18 +184,20 @@ class Task:
                 {self.metric_name: f"{current_metric*100:.1f}%"}
             )
             evaluation_usage += usage
+            evaluation_history.append(current_metric)
             if early_stopping.update(current_metric):
                 logger.info(
                     f"Early stopping after {len(results)} samples with {self.metric_name} of {current_metric*100:.1f}%"
                 )
                 break
 
-        return self._aggregate_result(results), evaluation_usage
+        return self._aggregate_result(results), evaluation_usage, evaluation_history
 
     @log_calls("Evaluating validation dataset")
-    @lru_cache(maxsize=None)
-    def evaluate_validation(self, prompt: str):
-        return self.evaluate(prompt, self.validation_dataset)
+    def evaluate_validation(
+        self, prompt: str, parent_histories: list[list[float]] | None = None
+    ):
+        return self.evaluate(prompt, self.validation_dataset, parent_histories)
 
     @log_calls("Evaluating test dataset")
     def evaluate_test(self, prompt: str):
@@ -207,7 +273,7 @@ class SentimentAnalysis(Task):
                     break
             else:
                 logger.warning(f"Invalid answer: {response}")
-                return "failed"
+                return "failed", usage
 
         classification_result = (
             "incorrect" if answer_label != datum["label"] else "correct"
@@ -333,7 +399,7 @@ class QuestionAnswering(Task):
     def _aggregate_result(self, results: list[float]) -> float:
         return sum(results) / len(results)
 
-    def evaluate(self, prompt: str, dataset: Dataset) -> tuple[float, ModelUsage]:
+    def evaluate(self, prompt: str, dataset: Dataset):
         def replace_symbol_for_grammar(sample: DatasetDatum):
             symbol_replacement_mapping = {
                 "\u2013": "-",

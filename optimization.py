@@ -58,22 +58,36 @@ class PromptOptimization:
     def reset(self):
         self._init
 
-    def evaluate_prompt(self, prompt: str):
-        return self.task.evaluate_validation(prompt)
+    def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
+        parent_histories = (
+            [parent.evaluation_history for parent in parents]
+            if parents is not None
+            else None
+        )
+        return self.task.evaluate_validation(prompt, parent_histories)
 
     def add_prompt(
-        self, prompt: str, parents: tuple[Prompt] = None, meta: dict = None
+        self,
+        prompt: str,
+        parents: tuple[Prompt] | None = None,
+        meta: dict | None = None,
     ) -> Prompt:
-        score, usage = self.evaluate_prompt(prompt)
-        prompt = Prompt(content=prompt, score=score, meta=meta, usage=usage)
+        score, usage, history = self.evaluate_prompt(prompt, parents)
+        prompt_object = Prompt(
+            content=prompt,
+            score=score,
+            meta=meta if meta is not None else {},
+            usage=usage,
+            evaluation_history=history,
+        )
 
         # keep track of prompt
-        self.all_prompts[prompt.id] = prompt
-        self.family_tree[prompt.id] = (
+        self.all_prompts[prompt_object.id] = prompt_object
+        self.family_tree[prompt_object.id] = (
             tuple(p.id for p in parents) if parents is not None else None
         )
 
-        return prompt
+        return prompt_object
 
     def add_prompts(
         self,
