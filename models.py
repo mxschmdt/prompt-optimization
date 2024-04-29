@@ -1,7 +1,9 @@
-from abc import abstractmethod
+import abc
+import inspect
+from abc import ABC, abstractmethod, abstractproperty
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import openai
 from llama_cpp import Llama
@@ -12,8 +14,21 @@ from opt_types import ModelUsage
 current_directory = Path(__file__).resolve().parent
 
 
-class LLMModel:
+class LLMModel(ABC):
+    models: ClassVar[dict[str, type["LLMModel"]]] = {}
     chat: bool
+
+    def __init_subclass__(cls) -> None:
+        if inspect.isabstract(cls):
+            return
+        cls.models[cls.__name__.lower()] = cls
+        cls.register_arguments(argument_parser)
+
+    @classmethod
+    def get_model(cls, name: str, options: Namespace):
+        if name not in cls.models:
+            raise ValueError("Model %s does not exist", name)
+        return cls.models[name](options)
 
     def __init__(self, options: Namespace):
         self.usage = ModelUsage()
@@ -41,8 +56,7 @@ class LLMModel:
         pass
 
 
-class Llama2(LLMModel):
-    """Loads and queries a Llama2 model."""
+class LlamaModel(LLMModel):
 
     def __init__(
         self,
@@ -57,7 +71,7 @@ class Llama2(LLMModel):
         # initialize model
         self.model = Llama(
             options.llama_path,
-            chat_format="llama-2",
+            chat_format=self.chat_format,
             verbose=verbose,
             n_gpu_layers=n_gpu_layers,
             n_threads=n_threads,
@@ -122,12 +136,29 @@ class Llama2(LLMModel):
         self.usage += usage
         return response_text, usage
 
+    @property
+    @abstractmethod
+    def chat_format(self) -> str:
+        pass
+
     @classmethod
     def register_arguments(cls, parser: ArgumentParser):
-        group = parser.add_argument_group("Llama2 model arguments")
+        group = parser.add_argument_group(f"{cls.__name__} model arguments")
         group.add_argument(
             "--llama-path", default="models/llama-2-13b-chat.Q5_K_M.gguf"
         )
+
+
+class Llama2(LlamaModel):
+    @property
+    def chat_format(self) -> str:
+        return "llama-2"
+
+
+class Llama3(LlamaModel):
+    @property
+    def chat_format(self) -> str:
+        return "llama-3"
 
 
 class OpenAI(LLMModel):
@@ -208,19 +239,12 @@ class OpenAI(LLMModel):
         group.add_argument("--openai-model", "-m", type=str, default="gpt-3.5-turbo")
 
 
-models = {model.__name__.lower(): model for model in LLMModel.__subclasses__()}
-for name, model in models.items():
-    model.register_arguments(argument_parser)
-
-
-def get_model(name: str, options: Namespace):
-    if name not in models:
-        raise ValueError("Model %s does not exist", name)
-    return models[name](options)
-
-
 argument_group = argument_parser.add_argument_group("Model arguments")
 argument_group.add_argument(
-    "--evolution-engine", "-e", type=str, choices=models.keys(), default="llama2"
+    "--evolution-engine",
+    "-e",
+    type=str,
+    choices=LLMModel.models.keys(),
+    default="llama2",
 )
 argument_group.add_argument("--chat", "-c", action="store_true")

@@ -4,9 +4,9 @@ from typing import Any
 from dotenv import load_dotenv
 
 from cli import argument_parser
-from evolution import DifferentialEvolution, GeneticAlgorithm, get_optimizer_class
-from models import Llama2, LLMModel, OpenAI, get_model
-from task import QuestionAnswering, SentimentAnalysis, get_task
+from evolution import get_optimizer_class
+from models import Llama3, LLMModel
+from task import get_task
 from utils import logger
 
 load_dotenv()
@@ -26,7 +26,7 @@ if __name__ == "__main__":
     options = argument_parser.parse_args()
 
     # set up evolution model
-    evolution_model = get_model(options.evolution_engine, options)
+    evolution_model = LLMModel.get_model(options.evolution_engine, options)
 
     match options.evolution_engine:
         case "llama2":
@@ -40,10 +40,10 @@ if __name__ == "__main__":
     logger.info("Using Llama2 as the evaluation engine")
     evaluation_model: LLMModel
     match options.evolution_engine:
-        case "llama2":
+        case "llama2" | "llama3":
             evaluation_model = evolution_model
         case "openai":
-            evaluation_model = Llama2(options)
+            evaluation_model = Llama3(options)
 
     # log cli arguments
     logger.info(
