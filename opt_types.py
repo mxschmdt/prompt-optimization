@@ -30,6 +30,7 @@ class Prompt:
     content: str
     score: float
     usage: ModelUsage
+    evaluation_history: list[float]
     meta: dict = field(default_factory=dict)
     id: str = field(default_factory=lambda: uuid4().hex)
 

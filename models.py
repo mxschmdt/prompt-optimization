@@ -1,47 +1,38 @@
-from abc import abstractmethod
+import abc
+import inspect
+from abc import ABC, abstractmethod, abstractproperty
+from argparse import ArgumentParser, Namespace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, ClassVar
 
 import openai
 from llama_cpp import Llama
+
+from cli import argument_parser
 from opt_types import ModelUsage
 
 current_directory = Path(__file__).resolve().parent
 
 
-MODELS = {}
-
-
-def register_model(name: str):
-    def wrapper(f: Callable):
-        global MODELS
-        if name in MODELS:
-            raise ValueError("Cannot register model class %s: already exists", name)
-        MODELS[name] = f
-
-        return f
-
-    return wrapper
-
-
-def get_models():
-    return MODELS
-
-
-def get_model_init(name: str):
-    if name not in MODELS:
-        raise ValueError("Model %s does not exist", name)
-    return MODELS[name]
-
-
-class LLMModel:
+class LLMModel(ABC):
+    models: ClassVar[dict[str, type["LLMModel"]]] = {}
     chat: bool
-    model: Any
 
-    def __init__(self, chat: bool, model: Any):
+    def __init_subclass__(cls) -> None:
+        if inspect.isabstract(cls):
+            return
+        cls.models[cls.__name__.lower()] = cls
+        cls.register_arguments(argument_parser)
+
+    @classmethod
+    def get_model(cls, name: str, options: Namespace):
+        if name not in cls.models:
+            raise ValueError("Model %s does not exist", name)
+        return cls.models[name](options)
+
+    def __init__(self, options: Namespace):
         self.usage = ModelUsage()
-        self.chat = chat
-        self.model = model
+        self.chat = options.chat
 
     @abstractmethod
     def __call__(
@@ -59,15 +50,17 @@ class LLMModel:
     ) -> Any:
         pass
 
+    @classmethod
+    @abstractmethod
+    def register_arguments(cls, parser: ArgumentParser):
+        pass
 
-@register_model("llama2")
-class Llama2(LLMModel):
-    """Loads and queries a Llama2 model."""
+
+class LlamaModel(LLMModel):
 
     def __init__(
         self,
-        model_path: str,
-        chat: bool = False,
+        options: Namespace,
         n_gpu_layers: int = 60,
         n_threads: int = 8,
         n_ctx: int = 4096,
@@ -76,16 +69,17 @@ class Llama2(LLMModel):
     ) -> None:
 
         # initialize model
-        model = Llama(
-            model_path,
-            chat_format="llama-2",
+        self.model = Llama(
+            options.llama_path,
+            chat_format=self.chat_format,
             verbose=verbose,
             n_gpu_layers=n_gpu_layers,
             n_threads=n_threads,
             n_ctx=n_ctx,
             **kwargs,
         )
-        super().__init__(chat, model)
+
+        super().__init__(options)
 
     def __call__(
         self,
@@ -142,19 +136,42 @@ class Llama2(LLMModel):
         self.usage += usage
         return response_text, usage
 
+    @property
+    @abstractmethod
+    def chat_format(self) -> str:
+        pass
 
-@register_model("openai")
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser):
+        group = parser.add_argument_group(f"{cls.__name__} model arguments")
+        group.add_argument(
+            "--llama-path", default="models/llama-2-13b-chat.Q5_K_M.gguf"
+        )
+
+
+class Llama2(LlamaModel):
+    @property
+    def chat_format(self) -> str:
+        return "llama-2"
+
+
+class Llama3(LlamaModel):
+    @property
+    def chat_format(self) -> str:
+        return "llama-3"
+
+
 class OpenAI(LLMModel):
     """Queries an OpenAI model using its API."""
 
     def __init__(
         self,
-        model: str = "gpt-3.5-turbo",
-        chat: bool = False,
+        options: Namespace,
         verbose: bool = False,
         **kwargs,
     ) -> None:
-        super().__init__(chat, model)
+        self.model_name = options.openai_model
+        super().__init__(options)
 
         # initialize client for API calls
         self.openai_client = openai.OpenAI(**kwargs)
@@ -191,7 +208,7 @@ class OpenAI(LLMModel):
                     },
                 )
             response = self.openai_client.chat.completions.create(
-                model=self.model,
+                model=self.model_name,
                 messages=messages,
                 stop=stop,
                 max_tokens=max_tokens,
@@ -215,3 +232,19 @@ class OpenAI(LLMModel):
             usage = ModelUsage(**response.usage.__dict__)
             self.usage += usage
             return response.choices[0].text, usage
+
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser):
+        group = parser.add_argument_group("OpenAI model arguments")
+        group.add_argument("--openai-model", "-m", type=str, default="gpt-3.5-turbo")
+
+
+argument_group = argument_parser.add_argument_group("Model arguments")
+argument_group.add_argument(
+    "--evolution-engine",
+    "-e",
+    type=str,
+    choices=LLMModel.models.keys(),
+    default="llama2",
+)
+argument_group.add_argument("--chat", "-c", action="store_true")

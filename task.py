@@ -1,23 +1,121 @@
 import re
 from abc import abstractmethod
-from collections import defaultdict
+from argparse import Namespace
 from functools import lru_cache
-from typing import DefaultDict, Mapping, Union
+from statistics import mean
+from typing import Union
 
 from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
-from llama_cpp import LlamaGrammar
-from models import Llama2, OpenAI
-from opt_types import ModelUsage
+from llama_cpp import LlamaGrammar, deque
+from torch.utils import data
 from tqdm import tqdm
+
+from cli import argument_parser
+from models import Llama2, LLMModel, OpenAI
+from opt_types import ModelUsage
 from utils import log_calls, logger
 
 SYSTEM_MESSAGE = """
 You are given an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
 """
 
+DatasetDatum = dict
+
+
+class EarlyStoppingMonitor:
+
+    @abstractmethod
+    def update(self, score: float) -> bool:
+        raise NotImplementedError
+
+
+class MomentBasedStopping(EarlyStoppingMonitor):
+    """
+    Watch the first derivative (moment) of the metric to determine when to stop.
+    """
+
+    def __init__(
+        self,
+        *,
+        patience: int = 10,
+        start_after: int = 20,
+        min_moment_magnitude: float = 0.001,
+    ):
+        self.patience = patience
+        self.start_after = start_after
+        self.min_moment_magnitude = min_moment_magnitude
+
+        self.moment_magnitudes = deque(maxlen=patience)
+        self.last_score = 0.0
+        self.num_calls = 0
+
+    def update(self, score: float) -> bool:
+        # caclulate the current moment (dx/dt)
+        self.num_calls += 1
+        if self.num_calls < self.start_after:
+            return False
+
+        self.moment_magnitudes.append(abs(score - self.last_score))
+        self.last_score = score
+        if len(self.moment_magnitudes) < self.patience:
+            return False
+
+        if mean(self.moment_magnitudes) < self.min_moment_magnitude:
+            return True
+
+        return False
+
+
+class ParentBaselineBasedStopping(EarlyStoppingMonitor):
+
+    def __init__(
+        self,
+        parent_histories: list[list[float]],
+        *,
+        patience: int = 10,
+        start_after: int = 20,
+        min_improvement: float = 0.001,
+    ):
+        self.parent_histories = parent_histories
+        self.patience = patience
+        self.start_after = start_after
+        self.min_improvement = min_improvement
+        self.num_calls = 0
+        self.improvement_memory = deque(maxlen=patience)
+
+    def update(self, score: float) -> bool:
+        self.num_calls += 1
+        if self.num_calls < self.start_after:
+            return False
+
+        parent_values = [  # get the metric value of the parents at the current step
+            (
+                parent_history[self.num_calls - 1]
+                if len(parent_history) >= self.num_calls
+                else parent_history[-1]  # extend with last value
+            )
+            for parent_history in self.parent_histories
+        ]
+        self.improvement_memory.append(
+            score - max(parent_values)  # compare with the best parent
+        )
+
+        if len(self.improvement_memory) < self.patience:
+            return False
+
+        if max(self.improvement_memory) < self.min_improvement:
+            # if the highest improvement is less than the minimum improvement, we stop
+            return True
+
+        return False
+
 
 class Task:
+    shorthand: str
+    validation_dataset: Dataset
+    test_dataset: Dataset
+
     def __init__(
         self,
         model: Union[Llama2, OpenAI],
@@ -43,26 +141,76 @@ class Task:
         pass
 
     @abstractmethod
-    def _evaluate(self, prompt: str, dataset) -> tuple[float, ModelUsage]:
+    def _evaluate_sample(
+        self, prompt: str, datum: DatasetDatum
+    ) -> tuple[str, ModelUsage]:
         pass
 
+    @abstractmethod
+    def _aggregate_result(self, results: list) -> float:
+        pass
+
+    def evaluate(
+        self,
+        prompt: str,
+        dataset: Dataset,
+        parent_histories: list[list[float]] | None = None,
+    ) -> tuple[float, ModelUsage, list[float]]:
+
+        early_stopping: EarlyStoppingMonitor
+        early_stopping_params = {
+            "patience": max(len(dataset) // 20, 5),
+            "start_after": max(len(dataset) // 5, 5),
+        }
+        if parent_histories is not None:
+            early_stopping = ParentBaselineBasedStopping(
+                parent_histories, **early_stopping_params
+            )
+        else:
+            early_stopping = MomentBasedStopping(**early_stopping_params)
+
+        results: list = []
+        dataset_iterator: tqdm[DatasetDatum] = tqdm(
+            dataset, desc="evaluating prompt", leave=False
+        )
+        evaluation_usage = ModelUsage()
+        evaluation_history = []
+
+        for datum in dataset_iterator:
+            result, usage = self._evaluate_sample(prompt, datum)
+            results.append(result)
+            current_metric = self._aggregate_result(results)
+            dataset_iterator.set_postfix(
+                {self.metric_name: f"{current_metric*100:.1f}%"}
+            )
+            evaluation_usage += usage
+            evaluation_history.append(current_metric)
+            if early_stopping.update(current_metric):
+                logger.info(
+                    f"Early stopping after {len(results)} samples with {self.metric_name} of {current_metric*100:.1f}%"
+                )
+                break
+
+        return self._aggregate_result(results), evaluation_usage, evaluation_history
+
     @log_calls("Evaluating validation dataset")
-    @lru_cache(maxsize=None)
-    def evaluate_validation(self, prompt: str):
-        return self._evaluate(prompt, self.validation_dataset)
+    def evaluate_validation(
+        self, prompt: str, parent_histories: list[list[float]] | None = None
+    ):
+        return self.evaluate(prompt, self.validation_dataset, parent_histories)
 
     @log_calls("Evaluating test dataset")
     def evaluate_test(self, prompt: str):
-        return self._evaluate(prompt, self.test_dataset)
+        return self.evaluate(prompt, self.test_dataset)
 
     @property
     @abstractmethod
-    def metric_name(self):
+    def metric_name(self) -> str:
         pass
 
     @property
     @abstractmethod
-    def base_prompt(self):
+    def base_prompt(self) -> str:
         pass
 
 
@@ -80,24 +228,16 @@ def sa_grammar_fn(verbose: bool = False):
 
 
 class SentimentAnalysis(Task):
+    shorthand = "sa"
 
-    def __init__(
-        self,
-        model,
-        validation_dataset: str,
-        test_dataset: str,
-        *,
-        use_grammar: bool,
-        validation_split: str | None = None,
-        test_split: str | None = None,
-    ) -> None:
+    def __init__(self, model, options: Namespace):
         super().__init__(
             model,
-            validation_dataset,
-            test_dataset,
-            use_grammar=use_grammar,
-            validation_split=validation_split,
-            test_split=test_split,
+            validation_dataset="SetFit/sst2",
+            test_dataset="SetFit/sst2",
+            use_grammar=options.use_grammar,
+            validation_split=f"validation[:{5 if options.debug else 200}]",
+            test_split="test[:20]" if options.debug else "test",
         )
 
     def predict(self, prompt: str, text: str):
@@ -117,39 +257,33 @@ class SentimentAnalysis(Task):
 
         return response, usage
 
-    def _evaluate(self, prompt: str, dataset: Dataset):
+    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
         sst2_labels = {"negative": 0, "positive": 1}
 
-        results: DefaultDict[str, int] = defaultdict(int)
-        dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
-        evaluation_usage = ModelUsage()
-
-        for datum in dataset_iterator:
-            response, usage = self.predict(prompt=prompt, text=datum["text"])
-            response = response.lower()
-            evaluation_usage += usage
-            if self.use_grammar:
-                # model output is from label space
-                answer_label = sst2_labels[response]
+        response, usage = self.predict(prompt=prompt, text=datum["text"])
+        response = response.lower()
+        if self.use_grammar:
+            # model output is from label space
+            answer_label = sst2_labels[response]
+        else:
+            answer_label = None
+            for label in sst2_labels.keys():
+                if label in response:
+                    answer_label = sst2_labels[label]
+                    break
             else:
-                answer_label = None
-                for label in sst2_labels.keys():
-                    if label in response:
-                        answer_label = sst2_labels[label]
-                        break
-                else:
-                    logger.warning(f"Invalid answer: {response}")
-                    results["failed"] += 1
-                    continue
+                logger.warning(f"Invalid answer: {response}")
+                return "failed", usage
 
-            classification_result = (
-                "incorrect" if answer_label != datum["label"] else "correct"
-            )
-            results[classification_result] += 1
-            dataset_iterator.set_postfix(results)
+        classification_result = (
+            "incorrect" if answer_label != datum["label"] else "correct"
+        )
+        return classification_result, usage
 
-        accuracy = results["correct"] / sum(results.values())
-        return accuracy, evaluation_usage
+    def _aggregate_result(self, results: list[str]) -> float:
+        num_correct_results = sum(1 for result in results if result == "correct")
+        accuracy = num_correct_results / len(results)
+        return accuracy
 
     @property
     def metric_name(self):
@@ -196,27 +330,19 @@ def qa_grammar_fn(context: str, verbose: bool = False):
 
 
 class QuestionAnswering(Task):
+    shorthand = "qa"
 
-    def __init__(
-        self,
-        model,
-        validation_dataset: str,
-        test_dataset: str,
-        *,
-        use_grammar: bool,
-        validation_split: str | None = None,
-        test_split: str | None = None,
-    ) -> None:
+    def __init__(self, model, options: Namespace):
 
         self.metric = load_metric("squad")
 
         super().__init__(
             model,
-            validation_dataset,
-            test_dataset,
-            use_grammar=use_grammar,
-            validation_split=validation_split,
-            test_split=test_split,
+            "squad",
+            "squad",
+            use_grammar=options.use_grammar,
+            validation_split=f"train[:{5 if options.debug else 200}]",
+            test_split="validation[:20]" if options.debug else "validation",
         )
 
     def predict(self, prompt: str, context: str, question: str):
@@ -255,10 +381,26 @@ class QuestionAnswering(Task):
 
         return response, usage
 
-    def _evaluate(self, prompt: str, dataset: Dataset):
-        evaluation_usage = ModelUsage()
+    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
+        answer, usage = self.predict(
+            prompt,
+            context=datum["context"],
+            question=datum["question"],
+        )
+        # TODO check if answer is lower-cased in metric computation
 
-        def replace_symbol_for_grammar(sample: Mapping):
+        result = self.metric.compute(
+            predictions=[{"prediction_text": answer, "id": datum["id"]}],
+            references=[{"answers": datum["answers"], "id": datum["id"]}],
+        )
+
+        return result["f1"] / 100, usage
+
+    def _aggregate_result(self, results: list[float]) -> float:
+        return sum(results) / len(results)
+
+    def evaluate(self, prompt: str, dataset: Dataset):
+        def replace_symbol_for_grammar(sample: DatasetDatum):
             symbol_replacement_mapping = {
                 "\u2013": "-",
                 "\u2014": "-",
@@ -281,35 +423,7 @@ class QuestionAnswering(Task):
         if self.use_grammar:
             # NOTE: the LlamaGrammar has issues with symbol '–' therefore we replace all occurences with '-' (hyphen)
             dataset = dataset.map(replace_symbol_for_grammar, desc="Replacing symbols")
-
-        dataset_iterator = tqdm(dataset, desc="evaluating prompt", leave=False)
-
-        num_samples = 0
-        f1 = 0.0
-        em = 0
-        for datum in dataset_iterator:
-            answer, usage = self.predict(
-                prompt,
-                context=datum["context"],
-                question=datum["question"],
-            )
-            # TODO check if answer is lower-cased in metric computation
-
-            evaluation_usage += usage
-
-            num_samples += 1
-            result = self.metric.compute(
-                predictions=[{"prediction_text": answer, "id": datum["id"]}],
-                references=[{"answers": datum["answers"], "id": datum["id"]}],
-            )
-            f1 += result["f1"]
-            em += result["exact_match"]
-
-            dataset_iterator.set_postfix(
-                {"f1": f1 / num_samples, "em": em / num_samples}
-            )
-
-        return f1 / num_samples, evaluation_usage
+        return super().evaluate(prompt, dataset)
 
     @property
     def metric_name(self):
@@ -319,3 +433,20 @@ class QuestionAnswering(Task):
     def base_prompt(self):
         # TODO find good prompt
         return """In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""
+
+
+tasks = {task.shorthand: task for task in Task.__subclasses__()}
+
+
+def get_task(name: str, evaluation_model: LLMModel, options: Namespace):
+    if name not in tasks:
+        raise ValueError("Model %s does not exist", name)
+    return tasks[name](evaluation_model, options)
+
+
+argument_parser.add_argument("--debug", "-d", action="store_true", default=None)
+argument_group = argument_parser.add_argument_group("Task arguments")
+argument_group.add_argument("--use-grammar", "-g", action="store_true")
+argument_group.add_argument(
+    "--task", "-t", type=str, required=True, choices=["sa", "qa"]
+)

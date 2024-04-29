@@ -1,11 +1,13 @@
 from abc import abstractmethod
 
-from models import LLMModel
 from numpy.random import choice
+from tqdm import trange
+
+from cli import argument_parser
+from models import LLMModel
 from opt_types import ModelUsage, Prompt
 from optimization import PromptOptimization, save_snapshot
 from task import Task
-from tqdm import trange
 from utils import initialize_run_directory, log_calls, logger
 
 SYSTEM_MESSAGE = (
@@ -33,7 +35,8 @@ Basic Prompt: {basic_prompt}
 
 
 class EvolutionAlgorithm(PromptOptimization):
-    # TODO add docstrings
+    shorthand: str
+
     """The super class for all evolution algorithms containing shared parameters."""
 
     def __init__(
@@ -166,7 +169,7 @@ class EvolutionAlgorithm(PromptOptimization):
         logger.info(f"Best prompt: {p}")
 
         # We pick the prompt with the highest score on the development set and report its score on the testset.
-        test_performance, _ = self.task.evaluate_test(p.content)
+        test_performance, _, _ = self.task.evaluate_test(p.content)
         logger.info("Best prompt on test set: %s", test_performance)
         logger.info(
             "Usage (evolution model / evaluation model / total): %s / %s / %s",
@@ -180,6 +183,8 @@ class EvolutionAlgorithm(PromptOptimization):
 
 class GeneticAlgorithm(EvolutionAlgorithm):
     """The genetic algorithm implemented using LLMs."""
+
+    shorthand = "ga"
 
     @log_calls("Performing prompt evolution using GA")
     def evolve(
@@ -233,6 +238,8 @@ class GeneticAlgorithm(EvolutionAlgorithm):
 class DifferentialEvolution(EvolutionAlgorithm):
     """The genetic algorithm implemented using LLMs."""
 
+    shorthand = "de"
+
     @log_calls("Performing prompt evolution using GA")
     def evolve(
         self,
@@ -275,3 +282,19 @@ class DifferentialEvolution(EvolutionAlgorithm):
             )
         ]
         return population
+
+
+optimizers = {
+    algorithm.shorthand: algorithm for algorithm in EvolutionAlgorithm.__subclasses__()
+}
+
+
+def get_optimizer_class(name: str):
+    if name not in optimizers:
+        raise ValueError("Optimization Algorithm %s does not exist", name)
+    return optimizers[name]
+
+
+argument_parser.add_argument(
+    "--evolution-algorithm", "-a", type=str, choices=optimizers.keys(), default="ga"
+)
