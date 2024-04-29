@@ -49,10 +49,9 @@ class PromptOptimization:
         self._init()
 
     def _init(self):
-        # use caching for evaluation
+        # family_tree contains the relation of prompts to its parents
         self.family_tree: dict[str, tuple[str, ...] | None] = {}
         # all_prompts contains a list of Prompt objects that took part in the optimization
-        # converting prompts to Prompt object
         self.all_prompts: dict[str, Prompt] = {}
 
     def reset(self):
