@@ -1,12 +1,35 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
+from fastapi.staticfiles import StaticFiles
+from requests import request as make_request
+
+from api.routers import runs
 
 # from api.optimization import Backend
 
 DEBUG = True
 
 app = FastAPI(debug=DEBUG, title="Prompt Optimization Backend")
+app.include_router(runs.router, prefix="/api/runs")
+if DEBUG:
 
-# api = Backend(debug=DEBUG)
+    @app.get("/{_:path}")
+    async def frontent_dev(request: Request):
+        response = make_request(
+            method=request.method,
+            url=f"{request.url.replace(port=3000)}",
+            headers=request.headers,
+            stream=True,
+        )
+        return Response(
+            content=response.raw.read(),
+            status_code=response.status_code,
+            headers=response.headers,
+            media_type=response.headers["content-type"],
+        )
+
+else:
+    app.mount("/", StaticFiles(directory="frontend/build/", html=True), name="frontend")
+
 
 def test():
     pass
@@ -37,8 +60,3 @@ async def evolve(prompt1: str, prompt2: str) -> str:
 @app.get("/family_tree/get")
 async def get_family() -> dict:
     return dict()
-
-
-@app.get("/")
-def main(request: Request) -> str:
-    return "server running"
