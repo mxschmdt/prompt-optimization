@@ -1,19 +1,82 @@
-from fastapi import FastAPI, Request, Response
+from contextlib import asynccontextmanager
+
+from api.optimization import MultiProcessOptimizer
+from api.routers import runs
+from fastapi import BackgroundTasks, FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
 from requests import request as make_request
 
-from api.routers import runs
-
-# from api.optimization import Backend
+# see https://github.com/tiangolo/fastapi/issues/3091#issuecomment-821522932 and https://github.com/encode/starlette/issues/1094#issuecomment-730346075 for heavy-load computation
 
 DEBUG = True
+backend = None
 
-app = FastAPI(debug=DEBUG, title="Prompt Optimization Backend")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global backend
+    # Load the backend (which runs models in a separate process)
+    backend = MultiProcessOptimizer(debug=DEBUG)
+    with backend:
+        # add endpoints from backend
+        # TODO allow to get dynamically
+        actions = [("/api/action/evolve", backend.optimizer.evolve)]
+        for path, target in actions:
+            app.add_api_route(path, target)
+        app.openapi_schema = None
+        app.openapi()
+
+        yield
+        # Unload the backend freeing used ressources by the separate process
+        # automatically done when with block is exited
+        print("Releasing resources")
+    # release remaining allocations
+    del backend
+    # TODO somehow not all ressources are released upon uvicorn reload, need to investigate further..
+
+
+app = FastAPI(debug=DEBUG, title="Prompt Optimization Backend", lifespan=lifespan)
 app.include_router(runs.router, prefix="/api/runs")
+
+
+# start optimization
+@app.get("/api/run")
+def run(num_iterations: int, background_tasks: BackgroundTasks) -> str:
+    background_tasks.add_task(backend.run_optimization, num_iterations)
+    return f"Running optimization with {num_iterations} iterations."
+
+
+# get progress
+@app.get("/api/progress")
+def get_run_progress() -> str:
+    result = backend.get_progress()
+    return result
+
+
+# get run state
+@app.get("/api/status")
+async def get_run_status() -> bool:
+    return backend._running
+
+
+# get current genealogy of prompts
+@app.get("/api/get_tree")
+async def get_family() -> dict:
+    return backend.optimizer.family_tree
+
+
 if DEBUG:
 
-    @app.get("/{_:path}")
+    @app.get("/")
+    @app.get("/static/{_:path}")
     async def frontent_dev(request: Request):
+        # response = make_request(
+        #     method=request.method,
+        #     url="http://localhost:3000",
+        #     headers=request.headers,
+        #     stream=True,
+        # )
+        # return Response(content=response.content, status_code=response.status_code)
         response = make_request(
             method=request.method,
             url=f"{request.url.replace(port=3000)}",
@@ -29,34 +92,3 @@ if DEBUG:
 
 else:
     app.mount("/", StaticFiles(directory="frontend/build/", html=True), name="frontend")
-
-
-def test():
-    pass
-
-
-# @app.get("/test")
-# async def test_long_operation(request: Request):
-#     loop = asyncio.get_event_loop()
-#     result = await loop.run_in_executor(pool, test)
-#     return "ok"
-
-
-# start optimization
-@app.get("/run/{num_iterations}")
-async def run(num_iterations: int) -> str:
-    # api.run_optimization(num_iterations)
-    return "ok"
-
-
-# TODO turn actions into router and allow to set actions dynamically
-# perform optimizer-specific action
-@app.get("/action/evolve/")
-async def evolve(prompt1: str, prompt2: str) -> str:
-    return f"This is the evolved prompt taking prompts {prompt1} and {prompt2} into account."
-
-
-# get current genealogy of prompts
-@app.get("/family_tree/get")
-async def get_family() -> dict:
-    return dict()
