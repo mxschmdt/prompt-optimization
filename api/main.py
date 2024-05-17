@@ -70,25 +70,13 @@ if DEBUG:
     @app.get("/")
     @app.get("/static/{_:path}")
     async def frontent_dev(request: Request):
-        # response = make_request(
-        #     method=request.method,
-        #     url="http://localhost:3000",
-        #     headers=request.headers,
-        #     stream=True,
-        # )
-        # return Response(content=response.content, status_code=response.status_code)
         response = make_request(
             method=request.method,
             url=f"{request.url.replace(port=3000)}",
             headers=request.headers,
             stream=True,
         )
-        return Response(
-            content=response.raw.read(),
-            status_code=response.status_code,
-            headers=response.headers,
-            media_type=response.headers["content-type"],
-        )
+        return Response(content=response.content, status_code=response.status_code)
 
 else:
     app.mount("/", StaticFiles(directory="frontend/build/", html=True), name="frontend")
