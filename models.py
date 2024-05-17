@@ -39,7 +39,6 @@ class LLMModel:
     model: Any
 
     def __init__(self, chat: bool, model: Any):
-        self.usage = ModelUsage()
         self.chat = chat
         self.model = model
 
@@ -139,7 +138,6 @@ class Llama2(LLMModel):
             response_text = response["choices"][0]["text"]
         # input(f"Response: {response_text}")
         usage = ModelUsage(**response["usage"])
-        self.usage += usage
         return response_text, usage
 
 
@@ -198,7 +196,6 @@ class OpenAI(LLMModel):
                 **kwargs,
             )
             usage = ModelUsage(**response.usage.__dict__)
-            self.usage += usage
             return response.choices[0].message.content, usage
         else:
             response = self.openai_client.completions.create(
@@ -213,5 +210,4 @@ class OpenAI(LLMModel):
                 **kwargs,
             )
             usage = ModelUsage(**response.usage.__dict__)
-            self.usage += usage
             return response.choices[0].text, usage
