@@ -1,10 +1,11 @@
 from contextlib import asynccontextmanager
 
-from api.optimization import MultiProcessOptimizer
-from api.routers import runs
 from fastapi import BackgroundTasks, FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
 from requests import request as make_request
+
+from api.optimization import MultiProcessOptimizer
+from api.routers import runs
 
 # see https://github.com/tiangolo/fastapi/issues/3091#issuecomment-821522932 and https://github.com/encode/starlette/issues/1094#issuecomment-730346075 for heavy-load computation
 
