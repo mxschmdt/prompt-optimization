@@ -10,7 +10,7 @@ from api.routers import runs
 # see https://github.com/tiangolo/fastapi/issues/3091#issuecomment-821522932 and https://github.com/encode/starlette/issues/1094#issuecomment-730346075 for heavy-load computation
 
 DEBUG = True
-backend = None
+backend: MultiProcessOptimizer | None = None
 
 
 @asynccontextmanager
@@ -28,11 +28,6 @@ async def lifespan(app: FastAPI):
         app.openapi()
 
         yield
-        # Unload the backend freeing used ressources by the separate process
-        # automatically done when with block is exited
-        print("Releasing resources")
-    # release remaining allocations
-    del backend
     # TODO somehow not all ressources are released upon uvicorn reload, need to investigate further..
 
 
