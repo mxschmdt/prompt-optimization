@@ -77,7 +77,11 @@ if DEBUG:
             headers=request.headers,
             stream=True,
         )
-        return Response(content=response.content, status_code=response.status_code)
+        return Response(
+            content=response.raw.read(),
+            status_code=response.status_code,
+            headers=dict(response.headers.items()),
+        )
 
 else:
     app.mount("/", StaticFiles(directory="frontend/build/", html=True), name="frontend")

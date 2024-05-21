@@ -9,8 +9,8 @@ from task import SentimentAnalysis
 #     global optimizer
 #     optimizer = Optimizer(debug=DEBUG)
 
-_evolution_model: LLMModel = None
-_evaluation_model: LLMModel = None
+_evolution_model: LLMModel | None = None
+_evaluation_model: LLMModel | None = None
 # _model_call_type: get_type_hints(LLMModel).get("__call__")
 
 
@@ -82,10 +82,7 @@ class MultiProcessOptimizer:
 
         # currently fix task
         options = Namespace(use_grammar=False, debug=self.debug)
-        task = SentimentAnalysis(
-            evaluation_model,
-            options
-        )
+        task = SentimentAnalysis(evaluation_model, options)
 
         optimizer_class = GeneticAlgorithm
         # optimizer_class = DifferentialEvolution
