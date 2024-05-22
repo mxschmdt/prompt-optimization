@@ -1,12 +1,15 @@
 import json
+from abc import abstractmethod
 from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
+from tqdm import trange
+
 from models import Llama2, LLMModel, OpenAI
 from opt_types import ModelUsage, OptTypeEncoder, Prompt
 from task import Task
-from utils import log_calls
+from utils import initialize_run_directory, log_calls
 
 PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>."""
 
@@ -40,22 +43,28 @@ def paraphrase_prompts(
 
 
 class PromptOptimization:
+    total_evaluation_usage: ModelUsage
+    total_evolution_usage: ModelUsage
+    run_directory: Path
+    # P contains the list of prompts at each generation
+    P: list[list[Prompt]]
+    # family_tree contains the relation of prompts to its parents
+    family_tree: dict[str, tuple[str, ...] | None]
+    # all_prompts contains a list of Prompt objects that took part in the optimization
+    all_prompts: dict[str, Prompt]
+
     def __init__(
-        self, *, task: Task, evolution_model: LLMModel, evaluation_model: LLMModel
+        self,
+        *,
+        task: Task,
+        evolution_model: LLMModel,
+        evaluation_model: LLMModel,
+        run_options: dict[str, Any] = {}
     ) -> None:
         self.task = task
         self.evolution_model = evolution_model
         self.evaluation_model = evaluation_model
-        self._init()
-
-    def _init(self):
-        # family_tree contains the relation of prompts to its parents
-        self.family_tree: dict[str, tuple[str, ...] | None] = {}
-        # all_prompts contains a list of Prompt objects that took part in the optimization
-        self.all_prompts: dict[str, Prompt] = {}
-
-    def reset(self):
-        self._init
+        self.run_options = run_options
 
     def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
         parent_histories = (
@@ -85,6 +94,7 @@ class PromptOptimization:
         self.family_tree[prompt_object.id] = (
             tuple(p.id for p in parents) if parents is not None else None
         )
+        self.save_snapshot()
 
         return prompt_object
 
@@ -105,67 +115,69 @@ class PromptOptimization:
     def get_prompts(self, prompt_ids: list[str]):
         return [self.get_prompt(p_id) for p_id in prompt_ids]
 
-    def init_run(
-        self, num_initial_prompts: int
-    ) -> tuple[list[Prompt], ModelUsage, ModelUsage]:
-        # - Initial prompts P0 = {p1, p2, . . . , pN }
+    @abstractmethod
+    def save_snapshot(self): ...
+
+    def init_run(self, num_initial_prompts: int, num_iterations: int):
+        # family_tree contains the relation of prompts to its parents
+        self.family_tree: dict[str, tuple[str, ...] | None] = {}
+        # all_prompts contains a list of Prompt objects that took part in the optimization
+        self.all_prompts: dict[str, Prompt] = {}
+        self.P = []
+        self.total_evaluation_usage = ModelUsage()
+        self.total_evolution_usage = ModelUsage()
+        self.iterations_pbar = trange(
+            1, num_iterations + 1, desc="iterations", leave=True
+        )
+
+        self.run_directory = initialize_run_directory(self.evolution_model)
+        self.save_snapshot()
+
         paraphrases, paraphrase_usage = paraphrase_prompts(
             self.evolution_model, self.task.base_prompt, n=num_initial_prompts - 1
         )
+        self.total_evolution_usage += paraphrase_usage
 
         # the initial prompts
         initial_prompts = [self.task.base_prompt] + paraphrases
         initial_prompts = self.add_prompts(
             initial_prompts, metas=[{"gen": 0} for _ in initial_prompts]
         )
+        # - Initial prompts P0 = {p1, p2, . . . , pN }
+        self.P.append(initial_prompts)
 
         # accumulate usage
-        evaluation_usage = ModelUsage()
         for prompt in initial_prompts:
-            evaluation_usage += prompt.usage
+            self.total_evaluation_usage += prompt.usage
+        self.save_snapshot()
 
-        return initial_prompts, paraphrase_usage, evaluation_usage
-
-
-# TODO turn snapshots methods into instance methods of optimizer
-def save_snapshot(
-    run_directory: Path,
-    all_prompts: list[Prompt],
-    family_tree: dict[str, tuple[str, str] | None],
-    P: list[list[str]],
-    T: int,
-    N: int,
-    task,
-    model: Llama2 | OpenAI,
-    evaluation_usage: ModelUsage,
-    evolution_usage: ModelUsage,
-    run_options: dict[str, Any],
-):
-
-    with open(run_directory / "snapshot.json", "w") as f:
-        json.dump(
-            {
-                "all_prompts": all_prompts,
-                "family_tree": family_tree,
-                "P": P,
-                "T": T,
-                "N": N,
-                "task": {
-                    "name": task.__class__.__name__,
-                    "validation_dataset": task.validation_dataset.info.dataset_name,
-                    "test_dataset": task.test_dataset.info.dataset_name,
-                    "metric": task.metric_name,
-                    "use_grammar": task.use_grammar,
+    def save_snapshot(self):
+        with open(self.run_directory / "snapshot.json", "w") as f:
+            json.dump(
+                {
+                    "all_prompts": self.all_prompts,
+                    "family_tree": self.family_tree,
+                    "P": [
+                        [prompt.id for prompt in population] for population in self.P
+                    ],
+                    "T": self.family_tree,
+                    "N": self.iterations_pbar.n,
+                    "task": {
+                        "name": self.task.__class__.__name__,
+                        "validation_dataset": self.task.validation_dataset.info.dataset_name,
+                        "test_dataset": self.task.test_dataset.info.dataset_name,
+                        "metric": self.task.metric_name,
+                        "use_grammar": self.task.use_grammar,
+                    },
+                    "model": {"name": self.evolution_model.__class__.__name__},
+                    "evaluation_usage": self.total_evaluation_usage,
+                    "evolution_usage": self.total_evolution_usage,
+                    "run_options": self.run_options,
                 },
-                "model": {"name": model.__class__.__name__},
-                "evaluation_usage": evaluation_usage,
-                "evolution_usage": evolution_usage,
-                "run_options": run_options,
-            },
-            f,
-            indent=4,
-            cls=OptTypeEncoder,
-        )
+                f,
+                indent=4,
+                cls=OptTypeEncoder,
+            )
 
 
 def load_snapshot(path: Path):

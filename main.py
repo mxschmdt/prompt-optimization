@@ -74,5 +74,6 @@ if __name__ == "__main__":
         task=task,
         evolution_model=evolution_model,
         evaluation_model=evaluation_model,
+        run_options=options.__dict__,
     )
-    optimizer.run(10, debug=debug, add_snapshot_dict=options.__dict__)
+    optimizer.run(10, debug=debug)

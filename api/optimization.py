@@ -53,6 +53,7 @@ class MultiProcessOptimizer:
             task=task,
             evolution_model=evolution_model,
             evaluation_model=evaluation_model,
+            run_options=options.__dict__,
         )
 
     def __exit__(self, exc_type, exc_value, exc_tb):
@@ -89,7 +90,8 @@ class MultiProcessOptimizer:
 
     def run_optimization(self, num_iterations: int) -> str:
         self._running = True
-        self.optimizer.run(num_iterations, debug=self.debug, add_snapshot_dict={})
+        self.optimizer
+        self.optimizer.run(num_iterations, debug=self.debug)
         self._running = False
 
     def get_progress(self):
