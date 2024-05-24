@@ -1,42 +1,32 @@
-from contextlib import asynccontextmanager
+from fastapi import APIRouter, BackgroundTasks
 
-from fastapi import APIRouter, BackgroundTasks, FastAPI
-
-from api import config
-from api.optimization import MultiProcessOptimizer  # start optimization
+from api import backend
 
 router = APIRouter()
-backend: MultiProcessOptimizer | None = None
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    global backend
-    # Load the backend (which runs models in a separate process)
-    backend = MultiProcessOptimizer(debug=config.DEBUG)
-    with backend:
-        actions = [("/api/action/evolve", backend.optimizer.evolve)]
-        for path, target in actions:
-            app.add_api_route(path, target)
-        app.openapi_schema = None
-        app.openapi()
-
-        yield
-    # TODO somehow not all ressources are released upon uvicorn reload, need to investigate further..
 
 
 @router.post("/run")
 def run(num_iterations: int, background_tasks: BackgroundTasks) -> str:
-    assert backend is not None
-    background_tasks.add_task(backend.run_optimization, num_iterations)
+    assert backend.instance is not None
+    background_tasks.add_task(backend.instance.run_optimization, num_iterations)
     return f"Running optimization with {num_iterations} iterations."
+
+
+@router.get("/actions/evolve")
+async def evolve(prompt1: str, prompt2: str, background_tasks: BackgroundTasks) -> str:
+    assert backend.instance is not None
+    result, usage = await backend.instance.evolve(prompt1, prompt2)
+    return {
+        "result": result,
+        "usage": usage,
+    }
 
 
 @router.get("/status")
 def get_status():
-    assert backend is not None
+    assert backend.instance is not None
     return {
-        "running": backend._running,
-        "progress": backend.get_progress(),
-        "name": backend.get_run_name(),
+        "running": backend.instance._running,
+        "progress": backend.instance.get_progress(),
+        "name": backend.instance.get_run_name(),
     }

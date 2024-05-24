@@ -1,8 +1,12 @@
+import asyncio
 from argparse import Namespace
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from functools import partial
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from typing import ClassVar
 
+from fastapi import FastAPI
+
+from api import config
 from evolution import GeneticAlgorithm
 from models import Llama2, LLMModel
 from task import SentimentAnalysis
@@ -11,7 +15,7 @@ from task import SentimentAnalysis
 class MultiProcessOptimizer:
     _instance: ClassVar["MultiProcessOptimizer"] = None
     _running: bool = False
-    model_exec: ProcessPoolExecutor = None
+    model_exec: ThreadPoolExecutor = None
     _evolution_model: LLMModel | None = None
     _evaluation_model: LLMModel | None = None
 
@@ -21,8 +25,10 @@ class MultiProcessOptimizer:
             cls._instance = super(MultiProcessOptimizer, cls).__new__(cls)
         return cls._instance
 
-    def __init__(self, *, debug: bool = False) -> None:
-        # a flag indicating whether optimizer is currently running
+    def __init__(
+        self, *, event_loop: asyncio.BaseEventLoop, debug: bool = False
+    ) -> None:
+        self.event_loop = event_loop
         self.debug = debug
 
     def __enter__(self):
@@ -103,3 +109,23 @@ class MultiProcessOptimizer:
     def get_run_name(self):
         if self.optimizer.run_directory is not None:
             return self.optimizer.run_directory.name
+
+    async def evolve(self, prompt1: str, prompt2: str):
+        return await self.event_loop.run_in_executor(
+            self.model_exec, self.optimizer.evolve, prompt1, prompt2
+        )
+
+
+instance: MultiProcessOptimizer | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global instance
+    # Load the instance (which runs models in a separate thread)
+    instance = MultiProcessOptimizer(
+        event_loop=asyncio.get_running_loop(),
+        debug=config.DEBUG,
+    )
+    with instance:
+        yield

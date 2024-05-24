@@ -2,13 +2,13 @@ from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
 from requests import request as make_request
 
-from api import config
+from api import backend, config
 from api.routers import optimization, runs
 
 app = FastAPI(
     debug=config.DEBUG,
     title="Prompt Optimization Backend",
-    lifespan=optimization.lifespan,
+    lifespan=backend.lifespan,
 )
 app.include_router(runs.router, prefix="/api/runs")
 app.include_router(optimization.router, prefix="/api/optimization")
