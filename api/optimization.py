@@ -88,15 +88,18 @@ class MultiProcessOptimizer:
     def _call_evaluation_model(self, *args, **kwargs):
         return self._evaluation_model(*args, **kwargs)
 
-    def run_optimization(self, num_iterations: int) -> str:
+    def run_optimization(self, num_iterations: int):
         self._running = True
-        self.optimizer
         self.optimizer.run(num_iterations, debug=self.debug)
         self._running = False
 
     def get_progress(self):
-        if hasattr(self.optimizer, "iterations_pbar"):
-            result = str(self.optimizer.iterations_pbar)
-        else:
-            result = "Optimization has not run yet."
-        return result
+        if self.optimizer.iterations_pbar is not None:
+            return {
+                "current": self.optimizer.iterations_pbar.n,
+                "total": self.optimizer.iterations_pbar.total,
+            }
+
+    def get_run_name(self):
+        if self.optimizer.run_directory is not None:
+            return self.optimizer.run_directory.name

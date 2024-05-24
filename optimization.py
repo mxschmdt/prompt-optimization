@@ -2,7 +2,7 @@ import json
 from abc import abstractmethod
 from itertools import zip_longest
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from tqdm import trange
 
@@ -43,15 +43,16 @@ def paraphrase_prompts(
 
 
 class PromptOptimization:
-    total_evaluation_usage: ModelUsage
-    total_evolution_usage: ModelUsage
-    run_directory: Path
+    total_evaluation_usage: ModelUsage | None = None
+    total_evolution_usage: ModelUsage | None = None
+    run_directory: Path | None = None
     # P contains the list of prompts at each generation
-    P: list[list[Prompt]]
+    P: list[list[Prompt]] | None = None
     # family_tree contains the relation of prompts to its parents
-    family_tree: dict[str, tuple[str, ...] | None]
+    family_tree: dict[str, tuple[str, ...] | None] | None = None
     # all_prompts contains a list of Prompt objects that took part in the optimization
-    all_prompts: dict[str, Prompt]
+    all_prompts: dict[str, Prompt] | None = None
+    iterations_pbar: Optional[trange] = None
 
     def __init__(
         self,
