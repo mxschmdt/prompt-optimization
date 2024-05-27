@@ -68,12 +68,9 @@ class EvolutionAlgorithm(PromptOptimization):
         # development set of the i-th prompt in the population, which contains a total
         # of N prompts. The probability of selecting the i-th prompt as a parent can be expressed as
         # pi = si / Σj=1->N sj.
-        scores = [prompt.score for prompt in prompts]
-        if sum(scores) == 0:
-            # sum of scores is 0 ==> each score is 0, draw with equal probability
-            selection_probabilities = len(scores) * [1 / len(scores)]
-        else:
-            selection_probabilities = [score / sum(scores) for score in scores]
+        # add small value to avoid zero chance of selection for some prompts
+        scores = [prompt.score + 1e-6 for prompt in prompts]
+        selection_probabilities = [score / sum(scores) for score in scores]
         return choice(prompts, size=2, replace=False, p=selection_probabilities)
 
     @abstractmethod
