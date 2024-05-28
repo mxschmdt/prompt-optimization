@@ -4,11 +4,10 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Optional
 
-from tqdm import trange
-
-from models import Llama2, LLMModel, OpenAI
+from models import LLMModel
 from opt_types import ModelUsage, OptTypeEncoder, Prompt
 from task import Task
+from tqdm import trange
 from utils import initialize_run_directory, log_calls
 
 PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>."""

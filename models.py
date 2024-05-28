@@ -1,13 +1,12 @@
-import abc
 import inspect
-from abc import ABC, abstractmethod, abstractproperty
+from abc import ABC, abstractmethod
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 from typing import Any, ClassVar
 
+import huggingface_hub
+import llama_cpp
 import openai
-from llama_cpp import Llama
-
 from cli import argument_parser
 from opt_types import ModelUsage
 
@@ -56,7 +55,7 @@ class LLMModel(ABC):
         pass
 
 
-class LlamaModel(LLMModel):
+class Llama(LLMModel):
 
     def __init__(
         self,
@@ -64,22 +63,37 @@ class LlamaModel(LLMModel):
         n_gpu_layers: int = 60,
         n_threads: int = 8,
         n_ctx: int = 4096,
-        verbose: bool = False,
         **kwargs,
     ) -> None:
 
-        # initialize model
-        self.model = Llama(
-            options.llama_path,
-            chat_format=self.chat_format,
-            verbose=verbose,
-            n_gpu_layers=n_gpu_layers,
-            n_threads=n_threads,
-            n_ctx=n_ctx,
-            **kwargs,
-        )
-
         super().__init__(options)
+
+        # initialize model
+        if options.llama_path is not None:
+            # use local file
+            self.model = llama_cpp.Llama(
+                options.llama_path,
+                chat_format=options.chat_format,
+                chat_handler=options.chat_handler,
+                verbose=options.verbose,
+                n_gpu_layers=n_gpu_layers,
+                n_threads=n_threads,
+                n_ctx=n_ctx,
+                **kwargs,
+            )
+        else:
+            # use pre-trained model from HF hub
+            self.model = llama_cpp.Llama.from_pretrained(
+                repo_id=options.llama_model,
+                filename=options.llama_model_file,
+                chat_format=options.chat_format,
+                chat_handler=options.chat_handler,
+                verbose=options.verbose,
+                n_gpu_layers=n_gpu_layers,
+                n_threads=n_threads,
+                n_ctx=n_ctx,
+                **kwargs,
+            )
 
     def __call__(
         self,
@@ -135,29 +149,43 @@ class LlamaModel(LLMModel):
         usage = ModelUsage(**response["usage"])
         return response_text, usage
 
-    @property
-    @abstractmethod
-    def chat_format(self) -> str:
-        pass
-
     @classmethod
     def register_arguments(cls, parser: ArgumentParser):
         group = parser.add_argument_group(f"{cls.__name__} model arguments")
         group.add_argument(
-            "--llama-path", default="models/llama-2-13b-chat.Q5_K_M.gguf"
+            "--llama-path",
+            type=str,
+            help="Specify path to local Llama model, takes precedence over --llama-model",
+        ),
+        group.add_argument(
+            "--llama-model",
+            type=str,
+            default="TheBloke/Llama-2-13B-chat-GGUF",
+            help="A pre-trained model from HF hub",
+        ),
+        group.add_argument(
+            "--llama-model-file",
+            type=str,
+            # TODO provide some help for selecting model files, and point user to set this argument if needed
+            default="llama-2-13b-chat.Q5_K_M.gguf",
+            help="Specify the model file in case of a pre-trained model from HF hub, e.g., a specific quantized version",
+        ),
+        group.add_argument(
+            "--chat-format",
+            type=str,
+            help="Override chat format (--chat-handler takes precedence if specified)",
         )
-
-
-class Llama2(LlamaModel):
-    @property
-    def chat_format(self) -> str:
-        return "llama-2"
-
-
-class Llama3(LlamaModel):
-    @property
-    def chat_format(self) -> str:
-        return "llama-3"
+        group.add_argument(
+            "--chat-handler",
+            type=str,
+            help="Override chat handler (takes precedence over --chat-format)",
+        )
+        group.add_argument(
+            "--verbose",
+            "-v",
+            action="store_true",
+            help="Increase verbosity",
+        )
 
 
 class OpenAI(LLMModel):

@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 from cli import argument_parser
 from evolution import get_optimizer_class
-from models import Llama3, LLMModel
+from models import Llama, LLMModel
 from task import get_task
 from utils import logger
 
@@ -25,26 +25,6 @@ def conv2bool(_str: Any):
 if __name__ == "__main__":
     options = argument_parser.parse_args()
 
-    # set up evolution model
-    evolution_model = LLMModel.get_model(options.evolution_engine, options)
-
-    match options.evolution_engine:
-        case "llama2":
-            logger.info("Using Llama2 as the evolution engine")
-        case "openai":
-            logger.info(f"Using {options.openai_model} as the evolution engine")
-
-    # set up evaluation model
-    # NOTE currenty we always stick to Llama2 as evaluation engine
-    # TODO allow to set separate engine and model for evaluation?
-    logger.info("Using Llama2 as the evaluation engine")
-    evaluation_model: LLMModel
-    match options.evolution_engine:
-        case "llama2" | "llama3":
-            evaluation_model = evolution_model
-        case "openai":
-            evaluation_model = Llama3(options)
-
     # log cli arguments
     logger.info(
         "CLI arguments:\n\tPositional:%s\n\tKeyword:\n\t\t%s",
@@ -60,6 +40,26 @@ if __name__ == "__main__":
             raise ValueError(
                 f"'{os.getenv('EP_DEBUG')}' is not allowed for env variable EP_DEBUG."
             )
+
+    # set up evolution model
+    evolution_model = LLMModel.get_model(options.evolution_engine, options)
+
+    match options.evolution_engine:
+        case "llama2":
+            logger.info("Using Llama2 as the evolution engine")
+        case "openai":
+            logger.info(f"Using {options.openai_model} as the evolution engine")
+
+    # set up evaluation model
+    # NOTE currenty we always stick to Llama2 as evaluation engine
+    # TODO allow to set separate engine and model for evaluation?
+    logger.info("Using Llama2 as the evaluation engine")
+    evaluation_model: LLMModel
+    match options.evolution_engine:
+        case "llama":
+            evaluation_model = evolution_model
+        case "openai":
+            evaluation_model = Llama(options)
 
     task = get_task(options.task, evaluation_model, options)
     logger.info(
