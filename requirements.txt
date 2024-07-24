@@ -1,7 +1,10 @@
+llama-cpp-python
+torch
+transformers
+accelerate
 numpy
 datasets>=2.20
 evaluate
-llama-cpp-python
 tqdm
 graphviz
 python-dotenv

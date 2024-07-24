@@ -322,6 +322,47 @@ class LlamaChat(ChatModel, Llama):
         return response_text, usage
 
 
+class HfLlamaChat(ChatModel, Llama):
+
+    def __init__(
+        self,
+        options: Namespace,
+        model_id="meta-llama/Meta-Llama-3.1-8B-Instruct",
+        **kwargs,
+    ) -> None:
+        import torch
+        import transformers
+
+        super().__init__(options)
+
+        # initialize model
+        self.pipeline = transformers.pipeline(
+            "text-generation",
+            model=model_id,
+            model_kwargs={"torch_dtype": torch.bfloat16},
+            device_map="auto",
+        )
+
+    def _create_completion(
+        self,
+        messages: ChatMessages,
+        use_cache: bool = False,
+        max_tokens: int = None,
+        **kwargs,
+    ):
+        response = self._call_model(
+            self.pipeline,
+            text_inputs=messages,
+            use_cache=use_cache,
+            max_length=max_tokens if max_tokens is not None else 1024,
+            **kwargs,
+        )
+        response_text = response[0]["generated_text"][-1]["content"]
+        # TODO no usage supported by HF pipeline; manually compute usage?
+        usage = ModelUsage()
+        return response_text, usage
+
+
 class OpenAiChat(ChatModel, LLMModel):
     """Queries an OpenAI model using its API."""
 

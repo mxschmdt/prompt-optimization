@@ -9,7 +9,7 @@ from weave.trace.settings import UserSettings
 
 from evoprompt.cli import argument_parser
 from evoprompt.evolution import get_optimizer_class
-from evoprompt.models import Llama, LlamaChat, LLMModel
+from evoprompt.models import HfLlamaChat, Llama, LlamaChat, LLMModel
 from evoprompt.task import get_task
 from evoprompt.utils import init_rng, setup_console_logger
 
@@ -99,7 +99,7 @@ if __name__ == "__main__":
     # set up evaluation model
     # NOTE currenty we always stick to Llama (Llama or LlamaChat depending on evolution engine) as evaluation engine
     # TODO allow to set separate engine and model for evaluation?
-    if isinstance(evolution_model, (Llama, LlamaChat)):
+    if isinstance(evolution_model, (Llama, LlamaChat, HfLlamaChat)):
         evaluation_model_name = evolution_model.__class__.__name__.lower()
     elif judge_model is not None and isinstance(judge_model, (Llama, LlamaChat)):
         evaluation_model_name = judge_model.__class__.__name__.lower()
