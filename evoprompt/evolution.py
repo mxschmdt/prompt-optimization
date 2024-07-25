@@ -1,5 +1,5 @@
 import logging
-from abc import abstractmethod
+from abc import ABCMeta, abstractmethod
 from typing import Any
 
 from numpy.random import choice
@@ -28,7 +28,7 @@ Prompt 2: {prompt2}
 """
 
 
-class EvolutionAlgorithm(PromptOptimization):
+class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
     shorthand: str
 
     """The super class for all evolution algorithms containing shared parameters."""
