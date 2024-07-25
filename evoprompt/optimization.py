@@ -34,7 +34,7 @@ def paraphrase_prompts(
         if num_tries >= max_tries:
             break
         num_tries += 1
-        paraphrase, usage = model(
+        paraphrase, _, usage = model(
             system_message=PARAPHRASE_PROMPT,
             prompt=prompt,
             prompt_prefix=' Instruction: "',

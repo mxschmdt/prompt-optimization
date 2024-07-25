@@ -16,9 +16,7 @@ from evoprompt.utils import get_all_subclasses, log_calls
 logger = logging.getLogger(__name__)
 
 
-SYSTEM_MESSAGE = (
-    "Please follow the instruction step-by-step to generate a better prompt."
-)
+SYSTEM_MESSAGE = "Please carefully follow the instruction step-by-step."
 
 GA_PROMPT = """
 1. Cross over the following prompts and generate a new prompt:
@@ -26,6 +24,14 @@ Prompt 1: {prompt1}
 Prompt 2: {prompt2}
 2. Mutate the prompt generated in Step 1 and generate a final prompt bracketed with <prompt> and </prompt>.
 """
+
+
+DE_COT_PROMPTS = [
+    "Step 1: Identify the different parts between the Prompt 1 and Prompt 2:\nPrompt 1: {prompt1}\nPrompt 2: {prompt2}",
+    "Step 2: Randomly mutate the different parts",
+    "Step 3: Combine the different parts with Prompt 3, selectively replace it with the different parts in Step 2 and generate a new prompt.\nPrompt 3: {prompt3}",
+    "Step 4: Cross over the prompt in the Step 3 with the following basic prompt and generate a final prompt bracketed with <prompt> and </prompt>:\nBasic Prompt: {basic_prompt}",
+]
 
 
 class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
@@ -131,7 +137,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         # Line 8: Return the best prompt, p∗, among the final population PT :
         # p∗ ← argmaxp∈PT f(p, D)
         p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
-        logger.info(f"Best prompt: {p}")
+        logger.info("Best prompt with score %.2f: %s", p.score, p)
 
         # We pick the prompt with the highest score on the development set and report its score on the testset.
         test_performance, _, _ = self.task.evaluate_test(p.content)
@@ -149,7 +155,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
 
 class GeneticAlgorithm(EvolutionAlgorithm):
-    """The genetic algorithm implemented using LLMs."""
+    """The genetic algorithm (GA) implemented using LLMs."""
 
     shorthand = "ga"
 
@@ -171,7 +177,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         # Based on this two-step process, we design instructions, guiding LLMs to
         # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
 
-        evolved_prompt, usage = self.evolution_model(
+        evolved_prompt, _, usage = self.evolution_model(
             system_message=SYSTEM_MESSAGE,
             prompt=GA_PROMPT.format(prompt1=prompt_1, prompt2=prompt_2),
         )
@@ -211,11 +217,11 @@ class GeneticAlgorithm(EvolutionAlgorithm):
 
 
 class DifferentialEvolution(EvolutionAlgorithm):
-    """The genetic algorithm implemented using LLMs."""
+    """The differential algorithm (DE) implemented using LLMs."""
 
     shorthand = "de"
 
-    @log_calls("Performing prompt evolution using GA")
+    @log_calls("Performing prompt evolution using DE")
     def evolve(
         self,
         prompt_1: str,
@@ -231,7 +237,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompts_current_evolution, key=lambda prompt: prompt.score
         )
 
-        evolved_prompt, usage = self.evolution_model(
+        evolved_prompt, _, usage = self.evolution_model(
             system_message=SYSTEM_MESSAGE,
             prompt=get_de_prompt_template(self.use_evolution_demo, self.task).format(
                 prompt1=prompt_1,
@@ -254,7 +260,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
         return evolved_prompt, usage
 
-    @log_calls("Performing update for GA")
+    @log_calls("Performing update for DE")
     def update(
         self, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
     ):
@@ -269,13 +275,91 @@ class DifferentialEvolution(EvolutionAlgorithm):
         return population
 
 
+class DifferentialEvolutionWithCot(DifferentialEvolution):
+    """The differential algorithm using Chain-of-Thought (DE-CoT) implemented using LLMs."""
+
+    shorthand = "de-cot"
+
+    @log_calls("Performing prompt evolution using DE-CoT")
+    def evolve(
+        self,
+        prompt_1: str,
+        prompt_2: str,
+        *,
+        prompts_current_evolution: list[Prompt],
+        current_iteration: int,
+    ):
+        # TODO add description from paper
+
+        # DE needs best prompt for evolution
+        best_prompt_current_evolution = max(
+            prompts_current_evolution, key=lambda prompt: prompt.score
+        )
+
+        response, messages, usage = self.evolution_model(
+            system_message=SYSTEM_MESSAGE,
+            prompt=DE_COT_PROMPTS[0].format(
+                prompt1=prompt_1,
+                prompt2=prompt_2,
+            ),
+        )
+        # input(messages)
+        # input(response)
+        response, messages, usage = self.evolution_model(
+            system_message=SYSTEM_MESSAGE,
+            prompt=DE_COT_PROMPTS[1],
+            history=messages,
+        )
+        # input(messages)
+        # input(response)
+        response, messages, usage = self.evolution_model(
+            system_message=SYSTEM_MESSAGE,
+            prompt=DE_COT_PROMPTS[2].format(
+                prompt3=best_prompt_current_evolution,
+                basic_prompt=prompts_current_evolution[current_iteration],
+            ),
+            history=messages,
+        )
+        # input(messages)
+        # input(response)
+        evolved_prompt, messages, usage = self.evolution_model(
+            system_message=SYSTEM_MESSAGE,
+            prompt=DE_COT_PROMPTS[3].format(
+                basic_prompt=prompts_current_evolution[current_iteration],
+            ),
+            history=messages,
+            stop="</prompt>",
+        )
+        # input(messages)
+        # input(evolved_prompt)
+        if "<prompt>" in evolved_prompt:
+            evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
+
+        logger.info(
+            "DE-CoT-evolved prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",
+            prompt_1,
+            prompt_2,
+            best_prompt_current_evolution,
+            prompts_current_evolution[current_iteration],
+            evolved_prompt,
+        )
+
+        return evolved_prompt, usage
+
+
+def get_all_subclasses(cls):
+    return set(cls.__subclasses__()).union(
+        [s for c in cls.__subclasses__() for s in get_all_subclasses(c)]
+    )
+
+
 optimizers = {
     algorithm.shorthand: algorithm
     for algorithm in get_all_subclasses(EvolutionAlgorithm)
 }
 
 
-def get_optimizer_class(name: str):
+def get_optimizer_class(name: str) -> type[EvolutionAlgorithm]:
     if name not in optimizers:
         raise ValueError("Optimization Algorithm %s does not exist", name)
     return optimizers[name]

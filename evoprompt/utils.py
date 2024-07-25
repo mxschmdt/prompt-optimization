@@ -49,9 +49,9 @@ def initialize_run_directory(model: Callable):
     if file_handler is not None:
         logger.removeHandler(file_handler)
 
-    response, usage = model(None, run_name_prompt)
+    response, _, _ = model(None, run_name_prompt)
     run_name_match = re.search(r"^\w+$", response, re.MULTILINE)
-    existing_run_names = os.listdir(RUNS_DIR)
+    existing_run_names = os.listdir(RUNS_DIR) if RUNS_DIR.exists() else []
     if run_name_match is None or run_name_match.group(0) in existing_run_names:
         run_name = uuid4().hex
     else:

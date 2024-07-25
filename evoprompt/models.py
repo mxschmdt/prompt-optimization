@@ -114,8 +114,9 @@ class Llama(LLMModel):
         prompt_prefix: str = "",
         prompt_suffix: str = "",
         chat: bool | None = None,
-        stop: str = "</prompt>",
+        stop: str = None,
         max_tokens: int = 200,
+        history: dict = None,
         **kwargs: Any,
     ) -> tuple[str, ModelUsage]:
         if chat is None:
@@ -128,7 +129,11 @@ class Llama(LLMModel):
                     "content": prompt_prefix + prompt + prompt_suffix + prompt_appendix,
                 }
             ]
-            if system_message:
+            # a history is prepended to the messages, and we assume that it also includes a system message, i.e., we never add a system message in this case
+            # TODO is it better to check for a system message?
+            if history is not None:
+                messages = history + messages
+            elif system_message:
                 messages.insert(
                     0,
                     {
@@ -144,20 +149,35 @@ class Llama(LLMModel):
             )
             response_text = response["choices"][0]["message"]["content"]
         else:
-            response = self.model.create_completion(
-                prompt=(system_message if system_message else "")
+            prompt = (
+                (system_message if system_message else "")
                 + prompt_prefix
                 + prompt
                 + prompt_suffix
-                + prompt_appendix,
+                + prompt_appendix
+            )
+            response = self.model.create_completion(
+                prompt=prompt,
                 stop=stop,
                 max_tokens=max_tokens,
                 **kwargs,
             )
             response_text = response["choices"][0]["text"]
+            messages = [
+                {
+                    "role": "user",
+                    "content": prompt,
+                }
+            ]
+        messages.append(
+            {
+                "role": "assistant",
+                "content": response_text,
+            }
+        )
         # input(f"Response: {response_text}")
         usage = ModelUsage(**response["usage"])
-        return response_text, usage
+        return response_text, messages, usage
 
     @classmethod
     def register_arguments(cls, parser: ArgumentParser):
