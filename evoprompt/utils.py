@@ -10,19 +10,25 @@ from typing import Any, Callable
 from uuid import uuid4
 
 current_directory = Path(__file__).resolve().parent
-logger = logging.getLogger("test-classifier")
-logger.setLevel(level=logging.DEBUG)
+logger = logging.getLogger(__name__)
 
-# create console handler and set level to debug
-console_handler = logging.StreamHandler()
-console_handler.setLevel(logging.DEBUG)
-# formatter for console handler
-console_formatter = logging.Formatter(
-    "%(asctime)s - %(name)s - %(levelname)s: %(message)s"
-)
-console_handler.setFormatter(console_formatter)
-# add console handler to logger
-logger.addHandler(console_handler)
+# a global file handler to keep track of ongoing run's file logger
+file_handler = None
+
+
+def setup_console_logger(verbosity_level: int = 0):
+    # create console handler
+    console_handler = logging.StreamHandler()
+    # we currently only have one verbosity level which is DEBUG
+    console_handler.setLevel(logging.DEBUG if verbosity_level > 0 else logging.INFO)
+    # formatter for console handler
+    console_formatter = logging.Formatter(
+        "%(asctime)s - %(name)s - %(levelname)s: %(message)s"
+    )
+    console_handler.setFormatter(console_formatter)
+    # configure root logger; level here refers to the lowest level of the logging events the logger accepts
+    logging.basicConfig(handlers=(console_handler,), level=logging.NOTSET)
+
 
 run_name_prompt = """
 Create a random name that sounds german or dutch
@@ -33,7 +39,13 @@ RUNS_DIR = current_directory / "runs"
 
 
 def initialize_run_directory(model: Callable):
-    response, usage = model(None, run_name_prompt, chat=True)
+    global file_handler
+
+    # remove file handler of previous run
+    if file_handler is not None:
+        logger.removeHandler(file_handler)
+
+    response, usage = model(None, run_name_prompt)
     run_name_match = re.search(r"^\w+$", response, re.MULTILINE)
     existing_run_names = os.listdir(RUNS_DIR)
     if run_name_match is None or run_name_match.group(0) in existing_run_names:
@@ -77,12 +89,15 @@ class log_calls:
     def __init__(self, description: str, level: int = logging.DEBUG):
         self.description = description
         self.level = level
+        frm = inspect.stack()[1]
+        mod = inspect.getmodule(frm[0])
+        self.logger = logging.getLogger(mod.__name__)
 
     def __call__(self, func):
         @wraps(func)
         def wrapper(*args, **kwargs):
             arguments = self._get_named_arguments(func, *args, **kwargs)
-            logger.log(
+            self.logger.log(
                 self.level,
                 self.prolog.format(
                     description=self.description,
@@ -93,7 +108,7 @@ class log_calls:
 
             result = func(*args, **kwargs)
 
-            logger.log(
+            self.logger.log(
                 self.level,
                 self.epilog.format(
                     result=indent(pformat(result), "\t"),

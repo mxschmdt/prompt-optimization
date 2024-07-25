@@ -1,14 +1,19 @@
 import json
+import logging
 from abc import abstractmethod
 from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Optional
 
-from models import LLMModel
-from opt_types import ModelUsage, OptTypeEncoder, Prompt
-from task import Task
 from tqdm import trange
-from utils import initialize_run_directory, log_calls
+
+from evoprompt.models import LLMModel
+from evoprompt.opt_types import ModelUsage, OptTypeEncoder, Prompt
+from evoprompt.task import Task
+from evoprompt.utils import initialize_run_directory, log_calls
+
+logger = logging.getLogger(__name__)
+
 
 PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>."""
 
@@ -21,7 +26,7 @@ def paraphrase_prompts(
     unique_paraphrases: bool = False,
     max_tries: int = 10,
     return_only_unique_paraphrases: bool = False,
-):
+) -> tuple[list, ModelUsage]:
     total_usage = ModelUsage()
     paraphrases = []
     num_tries = 0
@@ -64,7 +69,7 @@ class PromptOptimization:
         task: Task,
         evolution_model: LLMModel,
         evaluation_model: LLMModel,
-        run_options: dict[str, Any] = {}
+        run_options: dict[str, Any] = {},
     ) -> None:
         self.task = task
         self.evolution_model = evolution_model
@@ -92,6 +97,12 @@ class PromptOptimization:
             meta=meta if meta is not None else {},
             usage=usage,
             evaluation_history=history,
+        )
+        logger.info(
+            "Prompt '%s' scores %.2f %s.",
+            prompt.replace("\r", "\\r").replace("\n", "\\n"),
+            score,
+            self.task.metric_name,
         )
 
         # keep track of prompt
@@ -142,6 +153,7 @@ class PromptOptimization:
             self.evolution_model, self.task.base_prompt, n=num_initial_prompts - 1
         )
         self.total_evolution_usage += paraphrase_usage
+        logger.info("Paraphrased prompt '%s': %s.", self.task.base_prompt.replace("\r", "\\r").replace("\n", "\\n"), paraphrases)
 
         # the initial prompts
         initial_prompts = [self.task.base_prompt] + paraphrases

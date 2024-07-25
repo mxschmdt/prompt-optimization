@@ -1,3 +1,4 @@
+import logging
 import re
 from abc import abstractmethod
 from argparse import Namespace
@@ -5,14 +6,18 @@ from functools import lru_cache
 from statistics import mean
 from typing import Union
 
-from cli import argument_parser
 from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar, deque
-from models import LLMModel
-from opt_types import ModelUsage
 from tqdm import tqdm
-from utils import log_calls, logger
+
+from evoprompt.cli import argument_parser
+from evoprompt.models import LLMModel
+from evoprompt.opt_types import ModelUsage
+from evoprompt.utils import log_calls
+
+logger = logging.getLogger(__name__)
+
 
 SYSTEM_MESSAGE = """
 You are given an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
@@ -190,6 +195,7 @@ class Task:
                     f"Early stopping after {len(results)} samples with {self.metric_name} of {current_metric*100:.1f}%"
                 )
                 break
+        # input(f'F1 score: {current_metric:.2f}')
 
         return self._aggregate_result(results), evaluation_usage, evaluation_history
 
@@ -318,7 +324,7 @@ def grammar_continuous_with_arbitrary_end(sequence: list[str], quote: str = '"')
 # a grammar in GBNF notation which takes the context into account
 # NOTE: for some reason the program crashes if the grammar is an instance attribute of the task class
 @lru_cache
-def qa_grammar_fn(context: str, verbose: bool = False):
+def extractive_qa_grammar_fn(context: str, verbose: bool = False):
     grammar_str = "(\n"
     tokens = re.split(r"(\W+)", context.strip())[:-1]
 
@@ -353,7 +359,7 @@ class QuestionAnswering(Task):
         if self.use_grammar:
             # context-sensitive grammar
             try:
-                grammar = qa_grammar_fn(context)
+                grammar = extractive_qa_grammar_fn(context)
             except Exception as e:
                 logger.exception(
                     "Could not create grammar for context (potentially maximum recursion depth exceeded), therefore we do not use a grammar for this sample.\nContext (with length %d): %s",
@@ -379,7 +385,6 @@ class QuestionAnswering(Task):
         if not self.use_grammar:
             # we postprocess the model output to return as answer
             response = response.strip()
-        # input(f"*** PREDICTION***\n\tContext: {context}\n\tQuestion: {question}\n\tAnswer: {response}")
 
         return response, usage
 
@@ -389,6 +394,7 @@ class QuestionAnswering(Task):
             context=datum["context"],
             question=datum["question"],
         )
+        # input(f'*** PREDICTION ***\n\tContext: {datum["context"]}\n\tQuestion: {datum["question"]}\n\tAnswer: {answer}\n\tGold answer: {datum["answers"]["text"][0]}')
         # TODO check if answer is lower-cased in metric computation
 
         result = self.metric.compute(

@@ -1,13 +1,16 @@
+import logging
 import os
 from typing import Any
 
 from dotenv import load_dotenv
 
-from cli import argument_parser
-from evolution import get_optimizer_class
-from models import Llama, LLMModel
-from task import get_task
-from utils import logger
+from evoprompt.cli import argument_parser
+from evoprompt.evolution import get_optimizer_class
+from evoprompt.models import Llama, LLMModel
+from evoprompt.task import get_task
+from evoprompt.utils import setup_console_logger
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()
 
@@ -23,7 +26,14 @@ def conv2bool(_str: Any):
 
 
 if __name__ == "__main__":
+    # set additional CLI run arguments
+    argument_parser.add_argument(
+        "-v", "--verbose", action="count", default=0, help="Increase "
+    )
     options = argument_parser.parse_args()
+
+    # set up console logging
+    setup_console_logger(verbosity_level=options.verbose)
 
     # log cli arguments
     logger.info(
@@ -40,20 +50,21 @@ if __name__ == "__main__":
             raise ValueError(
                 f"'{os.getenv('EP_DEBUG')}' is not allowed for env variable EP_DEBUG."
             )
+    logger.info("DEBUG mode: Do a quick run")
 
     # set up evolution model
     evolution_model = LLMModel.get_model(options.evolution_engine, options)
 
     match options.evolution_engine:
-        case "llama2":
-            logger.info("Using Llama2 as the evolution engine")
+        case "llama":
+            logger.info("Using Llama as the evolution engine")
         case "openai":
             logger.info(f"Using {options.openai_model} as the evolution engine")
 
     # set up evaluation model
-    # NOTE currenty we always stick to Llama2 as evaluation engine
+    # NOTE currenty we always stick to Llama as evaluation engine
     # TODO allow to set separate engine and model for evaluation?
-    logger.info("Using Llama2 as the evaluation engine")
+    logger.info("Using Llama as the evaluation engine")
     evaluation_model: LLMModel
     match options.evolution_engine:
         case "llama":

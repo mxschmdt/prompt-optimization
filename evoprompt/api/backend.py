@@ -8,7 +8,7 @@ from fastapi import FastAPI
 
 from api import config
 from evolution import GeneticAlgorithm
-from models import Llama2, LLMModel
+from models import Llama, LLMModel
 from task import SentimentAnalysis
 
 
@@ -76,7 +76,7 @@ class MultiProcessOptimizer:
         options = Namespace(
             llama_path="./models/llama-2-13b-chat.Q5_K_M.gguf", chat=True
         )
-        self._evolution_model = Llama2(options)
+        self._evolution_model = Llama(options)
 
         if self._evaluation_model is not None:
             raise Exception("Evaluation model has already been initialized.")

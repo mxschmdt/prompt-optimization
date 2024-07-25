@@ -1,15 +1,19 @@
+import logging
 from abc import abstractmethod
 from typing import Any
 
 from numpy.random import choice
 from tqdm import trange
 
-from cli import argument_parser
-from models import LLMModel
-from opt_types import ModelUsage, Prompt
-from optimization import PromptOptimization
-from task import Task
-from utils import log_calls, logger
+from evoprompt.cli import argument_parser
+from evoprompt.models import LLMModel
+from evoprompt.opt_types import ModelUsage, Prompt
+from evoprompt.optimization import PromptOptimization
+from evoprompt.task import Task
+from evoprompt.utils import log_calls
+
+logger = logging.getLogger(__name__)
+
 
 SYSTEM_MESSAGE = (
     "Please follow the instruction step-by-step to generate a better prompt."
@@ -141,7 +145,9 @@ class EvolutionAlgorithm(PromptOptimization):
 
         # We pick the prompt with the highest score on the development set and report its score on the testset.
         test_performance, _, _ = self.task.evaluate_test(p.content)
-        logger.info("Best prompt on test set: %s", test_performance)
+        logger.info(
+            "Best prompt on test set: %s %s", test_performance, self.task.metric_name
+        )
         logger.info(
             "Usage (evolution model / evaluation model / total): %s / %s / %s",
             self.total_evolution_usage,
@@ -181,6 +187,14 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         )
         if "<prompt>" in evolved_prompt:
             evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
+
+        logger.info(
+            "GA-evolved prompts '%s' and '%s' into '%s'",
+            prompt_1,
+            prompt_2,
+            evolved_prompt,
+        )
+
         return evolved_prompt, usage
 
     @log_calls("Performing update for GA")
@@ -238,6 +252,16 @@ class DifferentialEvolution(EvolutionAlgorithm):
         )
         if "<prompt>" in evolved_prompt:
             evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
+
+        logger.info(
+            "DE-evolved prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",
+            prompt_1,
+            prompt_2,
+            best_prompt_current_evolution,
+            prompts_current_evolution[current_iteration],
+            evolved_prompt,
+        )
+
         return evolved_prompt, usage
 
     @log_calls("Performing update for GA")

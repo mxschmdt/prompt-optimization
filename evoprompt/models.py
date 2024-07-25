@@ -1,4 +1,5 @@
 import inspect
+import logging
 from abc import ABC, abstractmethod
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
@@ -7,8 +8,12 @@ from typing import Any, ClassVar
 import huggingface_hub
 import llama_cpp
 import openai
-from cli import argument_parser
-from opt_types import ModelUsage
+
+from evoprompt.cli import argument_parser
+from evoprompt.opt_types import ModelUsage
+
+logger = logging.getLogger(__name__)
+
 
 current_directory = Path(__file__).resolve().parent
 
@@ -75,7 +80,7 @@ class Llama(LLMModel):
                 options.llama_path,
                 chat_format=options.chat_format,
                 chat_handler=options.chat_handler,
-                verbose=options.verbose,
+                verbose=options.verbose > 1 or options.llama_verbose,
                 n_gpu_layers=n_gpu_layers,
                 n_threads=n_threads,
                 n_ctx=n_ctx,
@@ -88,7 +93,7 @@ class Llama(LLMModel):
                 filename=options.llama_model_file,
                 chat_format=options.chat_format,
                 chat_handler=options.chat_handler,
-                verbose=options.verbose,
+                verbose=options.verbose > 1 or options.llama_verbose,
                 n_gpu_layers=n_gpu_layers,
                 n_threads=n_threads,
                 n_ctx=n_ctx,
@@ -181,10 +186,10 @@ class Llama(LLMModel):
             help="Override chat handler (takes precedence over --chat-format)",
         )
         group.add_argument(
-            "--verbose",
+            "--llama-verbose",
             "-v",
             action="store_true",
-            help="Increase verbosity",
+            help="Increase verbosity of Llama model",
         )
 
 
@@ -270,6 +275,6 @@ argument_group.add_argument(
     "-e",
     type=str,
     choices=LLMModel.models.keys(),
-    default="llama2",
+    default="llama",
 )
 argument_group.add_argument("--chat", "-c", action="store_true")
