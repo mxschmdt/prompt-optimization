@@ -41,6 +41,9 @@ RUNS_DIR = current_directory / "runs"
 def initialize_run_directory(model: Callable):
     global file_handler
 
+    # get package logger
+    logger = logging.getLogger(__package__)
+
     # remove file handler of previous run
     if file_handler is not None:
         logger.removeHandler(file_handler)
