@@ -140,3 +140,8 @@ class log_calls:
 
             arguments[argument_name] = value
         return arguments
+
+def get_all_subclasses(cls):
+    return set(cls.__subclasses__()).union(
+        [s for c in cls.__subclasses__() for s in get_all_subclasses(c)]
+    )
