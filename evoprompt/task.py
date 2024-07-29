@@ -127,6 +127,7 @@ class Task:
         *,
         use_grammar: bool,
         no_early_stopping: bool = False,
+        evaluate_shortest_first: bool = False,
         validation_split: str | None = None,
         test_split: str | None = None,
     ) -> None:
@@ -135,7 +136,11 @@ class Task:
         # whether we use the grammar to constrain the model output or not
         self.use_grammar = use_grammar
         self.no_early_stopping = no_early_stopping
-
+        self.evaluate_shortest_first = evaluate_shortest_first
+        if evaluate_shortest_first and no_early_stopping:
+            logger.warning(
+                "Both 'evaluate_shortest_first' and 'no_early_stopping' are set. This makes no sense"
+            )
         self.validation_dataset = load_dataset(
             validation_dataset, split=validation_split
         )
@@ -149,6 +154,10 @@ class Task:
     def _evaluate_sample(
         self, prompt: str, datum: DatasetDatum
     ) -> tuple[str, ModelUsage]:
+        pass
+
+    @abstractmethod
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
         pass
 
     @abstractmethod
@@ -175,6 +184,8 @@ class Task:
             early_stopping = MomentBasedStopping(**early_stopping_params)
 
         results: list = []
+        if self.evaluate_shortest_first:
+            dataset = sorted(dataset, key=lambda x: len(self._get_text_for_datum(x)))
         dataset_iterator: tqdm[DatasetDatum] = tqdm(
             dataset, desc="evaluating prompt", leave=False
         )
@@ -243,6 +254,7 @@ class SentimentAnalysis(Task):
             test_dataset="SetFit/sst2",
             use_grammar=options.use_grammar,
             no_early_stopping=options.no_early_stopping,
+            evaluate_shortest_first=options.evaluate_shortest_first,
             validation_split=f"validation[:{5 if options.debug else 200}]",
             test_split="test[:20]" if options.debug else "test",
         )
@@ -264,10 +276,15 @@ class SentimentAnalysis(Task):
 
         return response, usage
 
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["text"]
+
     def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
         sst2_labels = {"negative": 0, "positive": 1}
 
-        response, usage = self.predict(prompt=prompt, text=datum["text"])
+        response, usage = self.predict(
+            prompt=prompt, text=self._get_text_for_datum(datum)
+        )
         response = response.lower()
         if self.use_grammar:
             # model output is from label space
@@ -349,15 +366,17 @@ class QuestionAnswering(Task):
             "squad",
             use_grammar=options.use_grammar,
             no_early_stopping=options.no_early_stopping,
+            evaluate_shortest_first=options.evaluate_shortest_first,
             validation_split=f"train[:{5 if options.debug else 200}]",
             test_split="validation[:20]" if options.debug else "validation",
         )
 
-    def predict(self, prompt: str, context: str, question: str):
+    def predict(self, prompt: str, datum: DatasetDatum):
         # run model for inference
         grammar = None
         if self.use_grammar:
             # context-sensitive grammar
+            context = datum["context"]
             try:
                 grammar = extractive_qa_grammar_fn(context)
             except Exception as e:
@@ -371,14 +390,7 @@ class QuestionAnswering(Task):
         response, usage = self.model(
             system_message=SYSTEM_MESSAGE,
             prompt=prompt,
-            prompt_appendix="\nContext: "
-            + '"'
-            + context
-            + '"'
-            + "\nQuestion: "
-            + '"'
-            + question
-            + '"',
+            prompt_appendix=self._get_text_for_datum(datum),
             grammar=grammar,
         )
 
@@ -388,12 +400,20 @@ class QuestionAnswering(Task):
 
         return response, usage
 
-    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
-        answer, usage = self.predict(
-            prompt,
-            context=datum["context"],
-            question=datum["question"],
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+        return (
+            "\nContext: "
+            + '"'
+            + datum["context"]
+            + '"'
+            + "\nQuestion: "
+            + '"'
+            + datum["question"]
+            + '"'
         )
+
+    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
+        answer, usage = self.predict(prompt, datum)
         # input(f'*** PREDICTION ***\n\tContext: {datum["context"]}\n\tQuestion: {datum["question"]}\n\tAnswer: {answer}\n\tGold answer: {datum["answers"]["text"][0]}')
         # TODO check if answer is lower-cased in metric computation
 
@@ -461,6 +481,7 @@ argument_parser.add_argument("--debug", "-d", action="store_true", default=None)
 argument_group = argument_parser.add_argument_group("Task arguments")
 argument_group.add_argument("--use-grammar", "-g", action="store_true")
 argument_group.add_argument("--no-early-stopping", action="store_true")
+argument_group.add_argument("--evaluate-shortest-first", action="store_true")
 argument_group.add_argument(
     "--task", "-t", type=str, required=True, choices=tasks.keys()
 )
