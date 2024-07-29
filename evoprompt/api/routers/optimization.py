@@ -1,6 +1,6 @@
 from fastapi import APIRouter, BackgroundTasks
 
-from api import backend
+from evoprompt.api import backend
 
 router = APIRouter()
 

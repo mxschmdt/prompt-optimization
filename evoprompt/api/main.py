@@ -2,8 +2,8 @@ from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
 from requests import request as make_request
 
-from api import backend, config
-from api.routers import optimization, runs
+from evoprompt.api import backend, config
+from evoprompt.api.routers import optimization, runs
 
 app = FastAPI(
     debug=config.DEBUG,
