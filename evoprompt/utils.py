@@ -35,7 +35,8 @@ Create a random name that sounds german or dutch
 The parts should be separated by underscores and contain only lowercase.
 Only return the name without any text before or after.""".strip()
 
-RUNS_DIR = current_directory / "runs"
+RUNS_DIR = current_directory.parent / "runs"
+RUNS_DIR.mkdir(exist_ok=True)
 
 
 def initialize_run_directory(model: Callable):
