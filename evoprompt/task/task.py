@@ -171,7 +171,7 @@ class Task(metaclass=ABCMeta):
         pass
 
     @abstractmethod
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
         pass
 
     @abstractmethod
@@ -199,7 +199,9 @@ class Task(metaclass=ABCMeta):
 
         results: list = []
         if self.evaluate_shortest_first:
-            dataset = sorted(dataset, key=lambda x: len(self._get_text_for_datum(x)))
+            dataset = sorted(
+                dataset, key=lambda x: len(self._get_prompt_text_for_datum(x))
+            )
         dataset_iterator: tqdm[DatasetDatum] = tqdm(
             dataset, desc="evaluating prompt", leave=False
         )

@@ -1,3 +1,4 @@
+from abc import abstractmethod
 import logging
 import re
 from argparse import Namespace
@@ -52,12 +53,12 @@ class QuestionAnswering(Task):
 
         self.metric = load_metric("squad")
 
-    def predict(self, prompt: str, question: str, context: str):
+    def predict(self, prompt: str, datum: DatasetDatum):
         # run model for inference
         grammar = None
         if self.use_grammar:
             # context-sensitive grammar
-            context = context
+            context = self._get_context_from_datum(datum)
             try:
                 grammar = extractive_qa_grammar_fn(context)
             except Exception as e:
@@ -71,7 +72,7 @@ class QuestionAnswering(Task):
         response, usage = self.model(
             system_message=SYSTEM_MESSAGE,
             prompt=prompt,
-            prompt_appendix=self._get_text_for_datum(question, context),
+            prompt_appendix=self._get_prompt_text_for_datum(datum),
             grammar=grammar,
         )
 
@@ -81,21 +82,41 @@ class QuestionAnswering(Task):
 
         return response, usage
 
-    def _get_text_for_datum(self, question: str, context: str) -> str:
+    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
+        context = self._get_context_from_datum(datum)
+        question = self._get_question_from_datum(datum)
         return (
             "\nContext: " + '"' + context + '"' + "\nQuestion: " + '"' + question + '"'
         )
 
-    def _evaluate_qa_sample(
-        self, prompt: str, id: str, question, context, gold_answers: list[str]
-    ):
-        answer, usage = self.predict(prompt, question, context)
+    @abstractmethod
+    def _get_id_from_datum(self, datum: DatasetDatum):
+        pass
+
+    @abstractmethod
+    def _get_context_from_datum(self, datum: DatasetDatum):
+        pass
+
+    @abstractmethod
+    def _get_question_from_datum(self, datum: DatasetDatum):
+        pass
+
+    @abstractmethod
+    def _get_gold_labels_from_datum(self, datum: DatasetDatum):
+        pass
+
+    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
+        _id = self._get_id_from_datum(datum)
+        context = self._get_context_from_datum(datum)
+        question = self._get_question_from_datum(datum)
+        gold_answers = self._get_gold_labels_from_datum(datum)
+        answer, usage = self.predict(prompt, datum)
         # input(f'*** PREDICTION ***\n\tContext: {datum["context"]}\n\tQuestion: {datum["question"]}\n\tAnswer: {answer}\n\tGold answer: {datum["answers"]["text"][0]}')
         # TODO check if answer is lower-cased in metric computation
 
         result = self.metric.compute(
-            predictions=[{"prediction_text": answer, "id": id}],
-            references=[{"answers": gold_answers, "id": id}],
+            predictions=[{"prediction_text": answer, "id": _id}],
+            references=[{"answers": gold_answers, "id": _id}],
         )
         return result["f1"] / 100, usage
 
@@ -154,7 +175,14 @@ class SQuAD(QuestionAnswering):
     def load_test_set(self, test_dataset: str, test_split: str | None):
         return super().load_test_set("squad", "validation")
 
-    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
-        return self._evaluate_qa_sample(
-            prompt, datum["id"], datum["question"], datum["context"], datum["answers"]
-        )
+    def _get_context_from_datum(self, datum: DatasetDatum):
+        return datum["context"]
+
+    def _get_question_from_datum(self, datum: DatasetDatum):
+        return datum["question"]
+
+    def _get_id_from_datum(self, datum: DatasetDatum):
+        return datum["id"]
+
+    def _get_gold_labels_from_datum(self, datum: DatasetDatum):
+        return datum["answers"]
