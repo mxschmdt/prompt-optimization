@@ -6,6 +6,7 @@ from statistics import mean
 from typing import Iterable, Literal, Union
 
 from datasets import Dataset, load_dataset
+from llama_cpp import LlamaGrammar
 from tqdm import tqdm
 
 from evoprompt.models import LLMModel
