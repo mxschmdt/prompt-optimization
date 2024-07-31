@@ -274,21 +274,19 @@ class Task(metaclass=ABCMeta):
         self.validation_dataset = self.load_validation_set(
             validation_dataset, validation_split
         )
+        if self.debug and len(self.validation_dataset) > 5:
+            self.validation_dataset = self.validation_dataset.select(range(5))
         self.test_dataset = self.load_test_set(test_dataset, test_split)
+        if self.debug and len(self.test_dataset) > 5:
+            self.test_dataset = self.test_dataset.select(range(5))
 
     def load_validation_set(
         self, validation_dataset: str, validation_split: str | None
     ):
-        dataset = load_dataset(validation_dataset, split=validation_split)
-        if self.debug and len(dataset) > 5:
-            dataset = dataset.select(range(5))
-        return dataset
+        return load_dataset(validation_dataset, split=validation_split)
 
     def load_test_set(self, test_dataset: str, test_split: str | None):
-        dataset = load_dataset(test_dataset, split=test_split)
-        if self.debug and len(dataset) > 20:
-            dataset = dataset.select(range(20))
-        return dataset
+        return load_dataset(test_dataset, split=test_split)
 
     def predict(self, prompt: str, datum: DatasetDatum) -> tuple[str, ModelUsage]:
         # run model for inference using grammar to constrain output

@@ -74,9 +74,7 @@ if __name__ == "__main__":
             evaluation_model = Llama(options)
 
     task = get_task(options.task, evaluation_model, **options.__dict__)
-    logger.info(
-        f"Running with task {task.__class__.__name__} on dataset {task.validation_dataset.info.dataset_name}"
-    )
+    logger.info(f"Running with task {task.__class__.__name__}")
 
     logger.info("Using evolutionary algorithm '%s'", options.evolution_algorithm)
 

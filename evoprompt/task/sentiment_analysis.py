@@ -2,76 +2,44 @@ import logging
 from abc import abstractmethod
 from argparse import Namespace
 from functools import lru_cache
+from typing import Mapping
 
+from datasets import load_dataset
 from llama_cpp import LlamaGrammar
 
-from evoprompt.task.task import SYSTEM_MESSAGE, DatasetDatum, Task
+from evoprompt.task import Task, TextClassification
+from evoprompt.task.task import DatasetDatum
 
 logger = logging.getLogger(__name__)
 
 
 # a simple grammar in GBNF notation which allows either positive or negative
 # NOTE: for some reason the program crashes if the grammar is an instance attribute of the task class
-SA_OUTPUTS = set(("positive", "negative"))
+# TODO still needed?
 
 
-class SentimentAnalysis(Task):
+class SentimentAnalysis(TextClassification):
     @lru_cache
     def _get_grammer(self, datum: DatasetDatum, verbose: bool = False):
         return LlamaGrammar.from_string(
-            "root ::= ({})".format("|".join(('"' + cons + '"') for cons in SA_OUTPUTS)),
+            "root ::= ({})".format(
+                "|".join(('"' + cons + '"') for cons in self._get_label_mapping())
+            ),
             verbose=verbose,
         )
 
-    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
-        gold_label = self._get_gold_label_for_datum(datum)
-        sst2_labels = {"negative": 0, "positive": 1}
-        response, usage = self.predict(prompt=prompt, datum=datum)
-        response = response.lower()
-        if self.use_grammar:
-            # model output is from label space
-            answer_label = sst2_labels[response]
-        else:
-            answer_label = None
-            for label in sst2_labels.keys():
-                if label in response:
-                    answer_label = sst2_labels[label]
-                    break
-            else:
-                logger.warning(f"Invalid answer: {response}")
-                return "failed", usage
-
-        classification_result = "incorrect" if answer_label != gold_label else "correct"
-        return classification_result, usage
-
-    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
-        return "\nInput: " + '"' + self._get_text_for_datum(datum) + '"'
-
-    @abstractmethod
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
-        pass
-
-    @abstractmethod
-    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
-        pass
-
-    def _aggregate_result(self, results: list[str]) -> float:
-        num_correct_results = sum(1 for result in results if result == "correct")
-        accuracy = num_correct_results / len(results)
-        return accuracy
-
-    @property
-    def metric_name(self):
-        return "accuracy"
+    @lru_cache
+    def _get_label_mapping(self) -> Mapping:
+        return {"negative": 0, "positive": 1}
 
     @property
     def base_prompt(self):
         #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-        return """In this task, you are given sentences from movie reviews. The task is to classify a sentence as 'positive' if the sentiment of the sentence is positive or as 'negative' if the sentiment of the sentence is negative. Return label only without any other text."""
+        return 'In this task, you are given sentences from movie reviews. The task is to classify a sentence as "positive" if the sentiment of the sentence is positive or as "negative" if the sentiment of the sentence is negative.'
 
 
-class SST2(SentimentAnalysis):
-    shorthand = "sst2"
+class HfSST2(SentimentAnalysis):
+    shorthand = "hf-sst2"
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
@@ -83,6 +51,148 @@ class SST2(SentimentAnalysis):
 
     def _get_text_for_datum(self, datum: DatasetDatum) -> str:
         return datum["sentence"]
+
+    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["label"]
+
+
+class SST2(SentimentAnalysis):
+    shorthand = "sst2"
+
+    def load_validation_set(
+        self, validation_dataset: str | None, validation_split: str | None
+    ):
+        return load_dataset(
+            "csv",
+            data_files={"validation": "evoprompt/data/sst-2/train.csv"},
+            split="validation",
+        )
+
+    def load_test_set(self, test_dataset: str, test_split: str | None):
+        return load_dataset(
+            "csv",
+            data_files={"test": "evoprompt/data/sst-2/dev.csv"},
+            split="test",
+        )
+
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["sentence"]
+
+    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["label"]
+
+
+class SST5(SentimentAnalysis):
+    shorthand = "sst5"
+
+    def load_validation_set(
+        self, validation_dataset: str | None, validation_split: str | None
+    ):
+        return load_dataset(
+            "csv",
+            data_files={"validation": "evoprompt/data/sst-5/train.csv"},
+            split="validation",
+            column_names=["label", "sentence"],
+        )
+
+    def load_test_set(self, test_dataset: str, test_split: str | None):
+        return load_dataset(
+            "csv",
+            data_files={"test": "evoprompt/data/sst-5/test.csv"},
+            split="test",
+            column_names=["label", "sentence"],
+        )
+
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["sentence"]
+
+    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["label"]
+
+    @lru_cache
+    def _get_label_mapping(self) -> Mapping:
+        classes = ["terrible", "bad", "okay", "good", "great"]
+        return dict(zip(classes, range(len(classes))))
+
+    @property
+    def base_prompt(self):
+        #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
+        return "In this task, you are given sentences from movie reviews. Based on the given review, classify it to one of the five classes: (1) terrible, (2) bad, (3) okay, (4) good, and (5) great."
+
+
+class HfMovieReviews(SentimentAnalysis):
+    shorthand = "hf-mr"
+
+    def load_validation_set(
+        self, validation_dataset: str | None, validation_split: str | None
+    ):
+        return super().load_validation_set(
+            "cornell-movie-review-data/rotten_tomatoes", "validation[:200]"
+        )
+
+    def load_test_set(self, test_dataset: str, test_split: str | None):
+        return super().load_test_set(
+            "cornell-movie-review-data/rotten_tomatoes", "test"
+        )
+
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["text"]
+
+    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["label"]
+
+
+class MovieReviews(SentimentAnalysis):
+    shorthand = "mr"
+
+    def load_validation_set(
+        self, validation_dataset: str | None, validation_split: str | None
+    ):
+        return load_dataset(
+            "csv",
+            data_files={"validation": "evoprompt/data/mr/train.csv"},
+            split="validation",
+            column_names=["label", "text"],
+        )
+
+    def load_test_set(self, test_dataset: str, test_split: str | None):
+        return load_dataset(
+            "csv",
+            data_files={"test": "evoprompt/data/mr/test.csv"},
+            split="test",
+            column_names=["label", "text"],
+        )
+
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["text"]
+
+    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["label"]
+
+
+class CustomerReviews(SentimentAnalysis):
+    shorthand = "cr"
+
+    def load_validation_set(
+        self, validation_dataset: str | None, validation_split: str | None
+    ):
+        return load_dataset(
+            "csv",
+            data_files={"validation": "evoprompt/data/cr/train.csv"},
+            split="validation",
+            column_names=["label", "text"],
+        )
+
+    def load_test_set(self, test_dataset: str, test_split: str | None):
+        return load_dataset(
+            "csv",
+            data_files={"test": "evoprompt/data/cr/test.csv"},
+            split="test",
+            column_names=["label", "text"],
+        )
+
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["text"]
 
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["label"]

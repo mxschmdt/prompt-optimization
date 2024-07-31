@@ -198,8 +198,8 @@ class PromptOptimization:
                     "N": self.iterations_pbar.n,
                     "task": {
                         "name": self.task.__class__.__name__,
-                        "validation_dataset": self.task.validation_dataset.info.dataset_name,
-                        "test_dataset": self.task.test_dataset.info.dataset_name,
+                        # "validation_dataset": self.task.validation_dataset.info.dataset_name,
+                        # "test_dataset": self.task.test_dataset.info.dataset_name,
                         "metric": self.task.metric_name,
                         "use_grammar": self.task.use_grammar,
                     },
