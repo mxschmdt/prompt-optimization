@@ -2,9 +2,10 @@ import logging
 import re
 from abc import abstractmethod
 from argparse import Namespace
+from dataclasses import KW_ONLY, dataclass
 from functools import lru_cache
 from statistics import mean
-from typing import Union
+from typing import Iterable, Literal, Union
 
 from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
@@ -25,6 +26,8 @@ You are given an instruction that describes a task, paired with an input that pr
 
 DatasetDatum = dict
 
+ParentHistories = list[list[float]]
+
 
 class EarlyStoppingMonitor:
 
@@ -33,23 +36,19 @@ class EarlyStoppingMonitor:
         raise NotImplementedError
 
 
+@dataclass
 class MomentBasedStopping(EarlyStoppingMonitor):
     """
     Watch the first derivative (moment) of the metric to determine when to stop.
     """
 
-    def __init__(
-        self,
-        *,
-        patience: int = 10,
-        start_after: int = 20,
-        min_moment_magnitude: float = 0.001,
-    ):
-        self.patience = patience
-        self.start_after = start_after
-        self.min_moment_magnitude = min_moment_magnitude
+    _: KW_ONLY
+    patience: int = 10
+    start_after: int = 20
+    min_moment_magnitude: float = 0.001
 
-        self.moment_magnitudes = deque(maxlen=patience)
+    def __post_init__(self):
+        self.moment_magnitudes = deque(maxlen=self.patience)
         self.last_score = 0.0
         self.num_calls = 0
 
@@ -70,22 +69,41 @@ class MomentBasedStopping(EarlyStoppingMonitor):
         return False
 
 
+@dataclass
+class ForcedImprovementBasedStopping(EarlyStoppingMonitor):
+    """
+    let the model run for a fixed number of steps and then stop if the model
+    has not improved by a certain amount.
+    """
+
+    _: KW_ONLY
+    patience: int = 10
+    minimum_score_improvement: float = 0.001
+
+    def __post_init__(self):
+        self.scores = []
+
+    def update(self, score: float) -> bool:
+        self.scores.append(score)
+
+        if len(self.scores) >= self.patience:
+            return mean(self.scores) < self.minimum_score_improvement
+
+        return False
+
+
+@dataclass
 class ParentBaselineBasedStopping(EarlyStoppingMonitor):
 
-    def __init__(
-        self,
-        parent_histories: list[list[float]],
-        *,
-        patience: int = 10,
-        start_after: int = 20,
-        min_improvement: float = 0.001,
-    ):
-        self.parent_histories = parent_histories
-        self.patience = patience
-        self.start_after = start_after
-        self.min_improvement = min_improvement
+    parent_histories: ParentHistories
+    _: KW_ONLY
+    patience: int = 10
+    start_after: int = 20
+    min_improvement: float = 0.001
+
+    def __post_init__(self):
         self.num_calls = 0
-        self.improvement_memory = deque(maxlen=patience)
+        self.improvement_memory = deque(maxlen=self.patience)
 
     def update(self, score: float) -> bool:
         self.num_calls += 1
@@ -114,6 +132,125 @@ class ParentBaselineBasedStopping(EarlyStoppingMonitor):
         return False
 
 
+EvaluationStrategyKeys = Literal[
+    "simple", "early-stopping", "shortest-first", "hardest-first"
+]
+
+
+def get_evaluation_strategy(evaluation_strategy_key: EvaluationStrategyKeys):
+    match evaluation_strategy_key:
+        case "simple":
+            return SimpleStrategy
+        case "early-stopping":
+            return EarlyStoppingStrategy
+        case "shortest-first":
+            return ShortestFirstStrategy
+        case "hardest-first":
+            return HardestFirstStrategy
+
+
+class EvaluationStrategy:
+    def __init__(self, task):
+        self.task = task
+
+    @abstractmethod
+    def get_dataset_iterator(
+        self, dataset: Dataset, parent_histories: ParentHistories | None
+    ) -> Iterable[DatasetDatum]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def should_stop(self, score: float) -> bool:
+        raise NotImplementedError
+
+
+class SimpleStrategy(EvaluationStrategy):
+
+    def get_dataset_iterator(
+        self, dataset: Dataset, parent_histories: ParentHistories | None
+    ):
+        return tqdm(dataset, desc="evaluating prompt", leave=False)
+
+    def should_stop(self, score: float) -> bool:
+        return False
+
+
+class EarlyStoppingStrategy(SimpleStrategy):
+    def get_dataset_iterator(self, dataset, parent_histories):
+        early_stopping_params = {
+            "patience": max(len(dataset) // 20, 5),
+            "start_after": max(len(dataset) // 5, 5),
+        }
+        if parent_histories is not None:
+            self.early_stopping = ParentBaselineBasedStopping(
+                parent_histories, **early_stopping_params
+            )
+        else:
+            self.early_stopping = MomentBasedStopping(**early_stopping_params)
+
+        return super().get_dataset_iterator(dataset, parent_histories)
+
+    def should_stop(self, score: float):
+        return self.early_stopping.update(score)
+
+
+class ShortestFirstStrategy(EarlyStoppingStrategy):
+    def get_dataset_iterator(
+        self, dataset: Dataset, parent_histories: ParentHistories | None
+    ):
+        sorted_dataset = sorted(
+            dataset, key=lambda x: len(self.task.get_text_for_datum(x))
+        )
+        return super().get_dataset_iterator(sorted_dataset, parent_histories)
+
+
+class HardestFirstStrategy(ShortestFirstStrategy):
+    def get_dataset_iterator(
+        self, dataset: Dataset, parent_histories: ParentHistories | None
+    ):
+        if parent_histories is None:
+            # if we don't have parent histories, we can't sort by difficulty
+            # so we fall back to the shortest first strategy
+            return super().get_dataset_iterator(dataset, parent_histories)
+
+        # get the metric changes for each parent, a positive change means
+        # improvement and therefore a correct prediction
+        metric_changes = [
+            [0] + [p1 - p0 for p0, p1 in zip(history[0:], history[1:])]
+            for history in parent_histories
+        ]
+
+        # calculate the average metric change for each sample
+        average_metric_changes = [
+            mean(parent_scores) for parent_scores in zip(*metric_changes)
+        ]
+
+        # we use a forced improvement based stopping criterion to stop the
+        # evaluation when the model does just as bad as the parents on the hardest samples
+        num_hard_samples = len(list(filter(lambda x: x <= 0, average_metric_changes)))
+        self.early_stopping = ForcedImprovementBasedStopping(
+            patience=num_hard_samples, minimum_score_improvement=0.001
+        )
+
+        # sort the dataset by the average metric change so that the hardest
+        # (most negative change) samples come first
+        sorted_dataset = [
+            datum
+            for datum, _change in sorted(
+                zip(dataset, average_metric_changes),
+                key=lambda x: x[1],
+            )
+        ]
+
+        # pass the EarlyStoppingStrategy in the MRO to not override the early_stopping attribute
+        return super(EarlyStoppingStrategy, self).get_dataset_iterator(
+            sorted_dataset, parent_histories
+        )
+
+    def should_stop(self, score: float):
+        return self.early_stopping.update(score)
+
+
 class Task:
     shorthand: str
     validation_dataset: Dataset
@@ -126,8 +263,7 @@ class Task:
         test_dataset: str,
         *,
         use_grammar: bool,
-        no_early_stopping: bool = False,
-        evaluate_shortest_first: bool = False,
+        evaluation_strategy_cls: type[EvaluationStrategy],
         validation_split: str | None = None,
         test_split: str | None = None,
     ) -> None:
@@ -135,12 +271,7 @@ class Task:
 
         # whether we use the grammar to constrain the model output or not
         self.use_grammar = use_grammar
-        self.no_early_stopping = no_early_stopping
-        self.evaluate_shortest_first = evaluate_shortest_first
-        if evaluate_shortest_first and no_early_stopping:
-            logger.warning(
-                "Both 'evaluate_shortest_first' and 'no_early_stopping' are set. This makes no sense"
-            )
+        self.evaluation_strategy = evaluation_strategy_cls(self)
         self.validation_dataset = load_dataset(
             validation_dataset, split=validation_split
         )
@@ -157,7 +288,7 @@ class Task:
         pass
 
     @abstractmethod
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+    def get_text_for_datum(self, datum: DatasetDatum) -> str:
         pass
 
     @abstractmethod
@@ -169,26 +300,20 @@ class Task:
         prompt: str,
         dataset: Dataset,
         parent_histories: list[list[float]] | None = None,
+        no_early_stopping: bool = False,
     ) -> tuple[float, ModelUsage, list[float]]:
-
-        early_stopping: EarlyStoppingMonitor
-        early_stopping_params = {
-            "patience": max(len(dataset) // 20, 5),
-            "start_after": max(len(dataset) // 5, 5),
-        }
-        if parent_histories is not None:
-            early_stopping = ParentBaselineBasedStopping(
-                parent_histories, **early_stopping_params
-            )
-        else:
-            early_stopping = MomentBasedStopping(**early_stopping_params)
-
-        results: list = []
-        if self.evaluate_shortest_first:
-            dataset = sorted(dataset, key=lambda x: len(self._get_text_for_datum(x)))
-        dataset_iterator: tqdm[DatasetDatum] = tqdm(
-            dataset, desc="evaluating prompt", leave=False
+        dataset_iterator = self.evaluation_strategy.get_dataset_iterator(
+            dataset, parent_histories
         )
+
+        logger.info(
+            f"using evaluation strategy: {self.evaluation_strategy.__class__.__name__}"
+        )
+        if hasattr(self.evaluation_strategy, "early_stopping"):
+            logger.info(
+                f"using early stopping: {self.evaluation_strategy.early_stopping}",
+            )
+        results: list = []
         evaluation_usage = ModelUsage()
         evaluation_history = []
 
@@ -201,7 +326,9 @@ class Task:
             )
             evaluation_usage += usage
             evaluation_history.append(current_metric)
-            if not self.no_early_stopping and early_stopping.update(current_metric):
+            if not no_early_stopping and self.evaluation_strategy.should_stop(
+                current_metric
+            ):
                 logger.info(
                     f"Early stopping after {len(results)} samples with {self.metric_name} of {current_metric*100:.1f}%"
                 )
@@ -218,7 +345,7 @@ class Task:
 
     @log_calls("Evaluating test dataset")
     def evaluate_test(self, prompt: str):
-        return self.evaluate(prompt, self.test_dataset)
+        return self.evaluate(prompt, self.test_dataset, no_early_stopping=True)
 
     @property
     @abstractmethod
@@ -253,8 +380,9 @@ class SentimentAnalysis(Task):
             validation_dataset="SetFit/sst2",
             test_dataset="SetFit/sst2",
             use_grammar=options.use_grammar,
-            no_early_stopping=options.no_early_stopping,
-            evaluate_shortest_first=options.evaluate_shortest_first,
+            evaluation_strategy_cls=get_evaluation_strategy(
+                options.evaluation_strategy
+            ),
             validation_split=f"validation[:{5 if options.debug else 200}]",
             test_split="test[:20]" if options.debug else "test",
         )
@@ -276,14 +404,14 @@ class SentimentAnalysis(Task):
 
         return response, usage
 
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+    def get_text_for_datum(self, datum: DatasetDatum) -> str:
         return datum["text"]
 
     def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
         sst2_labels = {"negative": 0, "positive": 1}
 
         response, usage = self.predict(
-            prompt=prompt, text=self._get_text_for_datum(datum)
+            prompt=prompt, text=self.get_text_for_datum(datum)
         )
         response = response.lower()
         if self.use_grammar:
@@ -365,8 +493,9 @@ class QuestionAnswering(Task):
             "squad",
             "squad",
             use_grammar=options.use_grammar,
-            no_early_stopping=options.no_early_stopping,
-            evaluate_shortest_first=options.evaluate_shortest_first,
+            evaluation_strategy_cls=get_evaluation_strategy(
+                options.evaluation_strategy
+            ),
             validation_split=f"train[:{5 if options.debug else 200}]",
             test_split="validation[:20]" if options.debug else "validation",
         )
@@ -390,7 +519,7 @@ class QuestionAnswering(Task):
         response, usage = self.model(
             system_message=SYSTEM_MESSAGE,
             prompt=prompt,
-            prompt_appendix=self._get_text_for_datum(datum),
+            prompt_appendix=self.get_text_for_datum(datum),
             grammar=grammar,
         )
 
@@ -400,7 +529,7 @@ class QuestionAnswering(Task):
 
         return response, usage
 
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+    def get_text_for_datum(self, datum: DatasetDatum) -> str:
         return (
             "\nContext: "
             + '"'
@@ -480,8 +609,11 @@ def get_task(name: str, evaluation_model: LLMModel, options: Namespace):
 argument_parser.add_argument("--debug", "-d", action="store_true", default=None)
 argument_group = argument_parser.add_argument_group("Task arguments")
 argument_group.add_argument("--use-grammar", "-g", action="store_true")
-argument_group.add_argument("--no-early-stopping", action="store_true")
-argument_group.add_argument("--evaluate-shortest-first", action="store_true")
+argument_group.add_argument(
+    "--evaluation-strategy",
+    choices=EvaluationStrategyKeys.__args__,
+    default="simple",
+)
 argument_group.add_argument(
     "--task", "-t", type=str, required=True, choices=tasks.keys()
 )
