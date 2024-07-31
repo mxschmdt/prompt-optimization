@@ -52,34 +52,19 @@ class QuestionAnswering(Task):
 
         self.metric = load_metric("squad")
 
-    def predict(self, prompt: str, datum: DatasetDatum):
-        # run model for inference
-        grammar = None
-        if self.use_grammar:
-            # context-sensitive grammar
-            context = self._get_context_from_datum(datum)
-            try:
-                grammar = extractive_qa_grammar_fn(context)
-            except Exception as e:
-                logger.exception(
-                    "Could not create grammar for context (potentially maximum recursion depth exceeded), therefore we do not use a grammar for this sample.\nContext (with length %d): %s",
-                    len(context),
-                    context,
-                    exc_info=e,
-                )
-
-        response, usage = self.model(
-            system_message=SYSTEM_MESSAGE,
-            prompt=prompt,
-            prompt_appendix=self._get_prompt_text_for_datum(datum),
-            grammar=grammar,
-        )
-
-        if not self.use_grammar:
-            # we postprocess the model output to return as answer
-            response = response.strip()
-
-        return response, usage
+    @lru_cache
+    def _get_grammer(self, datum: DatasetDatum) -> LlamaGrammar:
+        # context-sensitive grammar
+        context = self._get_context_from_datum(datum)
+        try:
+            return extractive_qa_grammar_fn(context)
+        except Exception as e:
+            logger.exception(
+                "Could not create grammar for context (potentially maximum recursion depth exceeded), therefore we do not use a grammar for this sample.\nContext (with length %d): %s",
+                len(context),
+                context,
+                exc_info=e,
+            )
 
     def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
         context = self._get_context_from_datum(datum)
@@ -106,11 +91,8 @@ class QuestionAnswering(Task):
 
     def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
         _id = self._get_id_from_datum(datum)
-        context = self._get_context_from_datum(datum)
-        question = self._get_question_from_datum(datum)
         gold_answers = self._get_gold_labels_from_datum(datum)
         answer, usage = self.predict(prompt, datum)
-        # input(f'*** PREDICTION ***\n\tContext: {datum["context"]}\n\tQuestion: {datum["question"]}\n\tAnswer: {answer}\n\tGold answer: {datum["answers"]["text"][0]}')
         # TODO check if answer is lower-cased in metric computation
 
         result = self.metric.compute(

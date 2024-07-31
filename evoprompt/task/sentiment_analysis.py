@@ -15,31 +15,13 @@ logger = logging.getLogger(__name__)
 SA_OUTPUTS = set(("positive", "negative"))
 
 
-@lru_cache
-def sa_grammar_fn(verbose: bool = False):
-    return LlamaGrammar.from_string(
-        "root ::= ({})".format("|".join(('"' + cons + '"') for cons in SA_OUTPUTS)),
-        verbose=verbose,
-    )
-
-
 class SentimentAnalysis(Task):
-    def predict(self, prompt: str, datum: DatasetDatum):
-        # run model for inference using grammar to constrain output
-        # TODO grammar also depends on prompt and vice-versa -> what are good labels?
-        response, usage = self.model(
-            system_message=SYSTEM_MESSAGE,
-            prompt=prompt,
-            prompt_appendix=self._get_prompt_text_for_datum(datum),
-            grammar=sa_grammar_fn() if self.use_grammar else None,
+    @lru_cache
+    def _get_grammer(self, datum: DatasetDatum, verbose: bool = False):
+        return LlamaGrammar.from_string(
+            "root ::= ({})".format("|".join(('"' + cons + '"') for cons in SA_OUTPUTS)),
+            verbose=verbose,
         )
-
-        if not self.use_grammar:
-            # we postprocess the model output to return as answer
-            response = response.strip()
-        # input(f"*** PREDICTION***\n\tText: {text}\n\tSentiment: {response}")
-
-        return response, usage
 
     def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
         gold_label = self._get_gold_label_for_datum(datum)

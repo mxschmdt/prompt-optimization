@@ -289,8 +289,24 @@ class Task(metaclass=ABCMeta):
             dataset = dataset.select(range(20))
         return dataset
 
+    def predict(self, prompt: str, datum: DatasetDatum) -> tuple[str, ModelUsage]:
+        # run model for inference using grammar to constrain output
+        # TODO grammar also depends on prompt and vice-versa -> what are good labels?
+        response, usage = self.model(
+            system_message=SYSTEM_MESSAGE,
+            prompt=prompt,
+            prompt_appendix=self._get_prompt_text_for_datum(datum),
+            grammar=self._get_grammar(datum) if self.use_grammar else None,
+        )
+
+        if not self.use_grammar:
+            # we postprocess the model output to return as answer
+            response = response.strip()
+
+        return response, usage
+
     @abstractmethod
-    def predict(self, prompt: str, *args, **kwargs) -> tuple[str, ModelUsage]:
+    def _get_grammer(self, datum: DatasetDatum) -> LlamaGrammar:
         pass
 
     @abstractmethod
