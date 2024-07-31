@@ -50,7 +50,8 @@ if __name__ == "__main__":
             raise ValueError(
                 f"'{os.getenv('EP_DEBUG')}' is not allowed for env variable EP_DEBUG."
             )
-    logger.info("DEBUG mode: Do a quick run")
+    if debug:
+        logger.info("DEBUG mode: Do a quick run")
 
     # set up evolution model
     evolution_model = LLMModel.get_model(options.evolution_engine, options)

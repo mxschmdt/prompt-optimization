@@ -7,7 +7,8 @@ from datasets import Dataset
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
 
-from evoprompt.task.task import SYSTEM_MESSAGE, DatasetDatum, Task
+from evoprompt.opt_types import ModelUsage
+from evoprompt.task.task import DatasetDatum, Task
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,8 @@ class QuestionAnswering(Task):
         prompt: str,
         dataset: Dataset,
         parent_histories: list[list[float]] | None = None,
-    ):
+        no_early_stopping: bool = False,
+    ) -> tuple[float, ModelUsage, list[float]]:
         def replace_symbol_for_grammar(sample: DatasetDatum):
             symbol_replacement_mapping = {
                 "\u2013": "-",
@@ -133,7 +135,7 @@ class QuestionAnswering(Task):
         if self.use_grammar:
             # NOTE: the LlamaGrammar has issues with symbol '–' therefore we replace all occurences with '-' (hyphen)
             dataset = dataset.map(replace_symbol_for_grammar, desc="Replacing symbols")
-        return super().evaluate(prompt, dataset, parent_histories=parent_histories)
+        return super().evaluate(prompt, dataset, parent_histories, no_early_stopping)
 
     @property
     def metric_name(self):
