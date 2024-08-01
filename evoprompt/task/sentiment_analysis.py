@@ -20,15 +20,6 @@ logger = logging.getLogger(__name__)
 
 class SentimentAnalysis(TextClassification):
     @lru_cache
-    def _get_grammer(self, datum: DatasetDatum, verbose: bool = False):
-        return LlamaGrammar.from_string(
-            "root ::= ({})".format(
-                "|".join(('"' + cons + '"') for cons in self._get_label_mapping())
-            ),
-            verbose=verbose,
-        )
-
-    @lru_cache
     def _get_label_mapping(self) -> Mapping:
         return {"negative": 0, "positive": 1}
 

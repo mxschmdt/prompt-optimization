@@ -1,6 +1,9 @@
 from abc import abstractmethod
+from functools import lru_cache
 import logging
 from typing import Mapping
+
+from llama_cpp import LlamaGrammar
 from evoprompt.task import Task
 from evoprompt.task.task import DatasetDatum
 
@@ -29,6 +32,15 @@ class TextClassification(Task):
 
         classification_result = "incorrect" if answer_label != gold_label else "correct"
         return classification_result, usage
+
+    @lru_cache
+    def _get_grammer(self, datum: DatasetDatum, verbose: bool = False):
+        return LlamaGrammar.from_string(
+            "root ::= ({})".format(
+                "|".join(('"' + cons + '"') for cons in self._get_label_mapping())
+            ),
+            verbose=verbose,
+        )
 
     def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
         return "\nInput: " + '"' + self._get_text_for_datum(datum) + '"'
