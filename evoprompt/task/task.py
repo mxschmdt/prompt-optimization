@@ -349,19 +349,16 @@ class Task(metaclass=ABCMeta):
             result, usage = self._evaluate_sample(prompt, datum)
             results.append(result)
             current_metric = self._aggregate_result(results)
-            dataset_iterator.set_postfix(
-                {self.metric_name: f"{current_metric*100:.1f}%"}
-            )
+            dataset_iterator.set_postfix({self.metric_name: f"{current_metric:.2f}"})
             evaluation_usage += usage
             evaluation_history.append(current_metric)
             if not no_early_stopping and self.evaluation_strategy.should_stop(
                 current_metric
             ):
                 logger.info(
-                    f"Early stopping after {len(results)} samples with {self.metric_name} of {current_metric*100:.1f}%"
+                    f"Early stopping after {len(results)} samples with {self.metric_name} of {current_metric:.2f}"
                 )
                 break
-        # input(f'F1 score: {current_metric:.2f}')
 
         return self._aggregate_result(results), evaluation_usage, evaluation_history
 

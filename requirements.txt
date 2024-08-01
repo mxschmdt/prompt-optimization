@@ -1,8 +1,12 @@
 numpy
-datasets
+datasets>=2.20
 evaluate
 llama-cpp-python
 tqdm
 graphviz
 python-dotenv
 openai
+py7zr
+rouge-score
+sacrebleu
+sacremoses
