@@ -9,11 +9,37 @@ from textwrap import dedent, indent
 from typing import Any, Callable
 from uuid import uuid4
 
+import numpy
+import numpy.typing
+
+rng = None
+global_seed = None
+
 current_directory = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
 
 # a global file handler to keep track of ongoing run's file logger
 file_handler = None
+
+
+def init_rng(seed: int | None):
+    global rng, global_seed
+    global_seed = seed
+    rng = numpy.random.default_rng(seed)
+    logger.info("Initialized rng with seed %s.", seed)
+
+
+def get_seed() -> int:
+    return global_seed
+
+
+def get_rng() -> numpy.random.Generator:
+    if rng is None:
+        raise RuntimeError(
+            "Rng was not initialized. Make sure to run `%s` first."
+            % (init_rng.__module__ + "." + init_rng.__qualname__)
+        )
+    return rng
 
 
 def setup_console_logger(verbosity_level: int = 0):
@@ -61,13 +87,17 @@ def initialize_run_directory(model: Callable):
     # create file handler and set level to debug
     file_handler = logging.FileHandler(run_directory / "output.log")
     file_handler.setLevel(logging.DEBUG)
-    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    formatter = logging.Formatter("{asctime} {levelname} {message}", style="{")
     file_handler.setFormatter(formatter)
     # add file handler to logger
     logger.addHandler(file_handler)
 
     logger.info(f"Hello my name is {run_name} and I live in {run_directory}")
     return run_directory
+
+
+def escape_whitespace(text: str) -> str:
+    return text.replace("\r", "\\r").replace("\n", "\\n")
 
 
 class log_calls:
@@ -140,6 +170,7 @@ class log_calls:
 
             arguments[argument_name] = value
         return arguments
+
 
 def get_all_subclasses(cls):
     return set(cls.__subclasses__()).union(

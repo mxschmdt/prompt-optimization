@@ -11,6 +11,7 @@ import openai
 
 from evoprompt.cli import argument_parser
 from evoprompt.opt_types import ModelUsage
+from evoprompt.utils import get_seed
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,9 @@ class Llama(LLMModel):
         super().__init__(options)
 
         # initialize model
+        seed = get_seed()
+        if seed is not None:
+            kwargs["seed"] = seed
         if options.llama_path is not None:
             # use local file
             self.model = llama_cpp.Llama(

@@ -300,7 +300,7 @@ class Task(metaclass=ABCMeta):
 
         self.test_dataset = self.load_test_set(test_dataset, test_split)
         if self.debug and len(self.test_dataset) > 5:
-            self.test_dataset = self.test_dataset.select(range(5))
+            self.test_dataset = self.test_dataset.shuffle(42).select(range(5))
 
         # cache evaluation runs to disk in a specific shelf for each model
         cache_path = Path(".cache_dir") / self.model.cache_key

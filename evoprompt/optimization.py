@@ -155,7 +155,7 @@ class PromptOptimization:
         )
         logger.info(
             "Prompt '%s' scores %.2f %s.",
-            prompt.replace("\r", "\\r").replace("\n", "\\n"),
+            prompt,
             score,
             self.task.metric_name,
         )

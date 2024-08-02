@@ -8,7 +8,7 @@ from evoprompt.cli import argument_parser
 from evoprompt.evolution import get_optimizer_class
 from evoprompt.models import Llama, LLMModel
 from evoprompt.task import get_task
-from evoprompt.utils import setup_console_logger
+from evoprompt.utils import init_rng, setup_console_logger
 
 logger = logging.getLogger(__name__)
 
@@ -28,12 +28,20 @@ def conv2bool(_str: Any):
 if __name__ == "__main__":
     # set additional CLI run arguments
     argument_parser.add_argument(
-        "-v", "--verbose", action="count", default=0, help="Increase "
+        "-v", "--verbose", action="count", default=0, help="Increase verbosity"
+    )
+    argument_parser.add_argument(
+        "-s",
+        "--seed",
+        type=int,
+        default=42,
+        help="Set seed for random number generator (rng). ",
     )
     options = argument_parser.parse_args()
 
-    # set up console logging
+    # set up console logging and rnd
     setup_console_logger(verbosity_level=options.verbose)
+    init_rng(options.seed)
 
     # log cli arguments
     logger.info(

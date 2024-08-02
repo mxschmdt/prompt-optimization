@@ -2,7 +2,7 @@ import logging
 from abc import ABCMeta, abstractmethod
 from typing import Any
 
-from numpy.random import choice
+from evoprompt.utils import get_rng
 from tqdm import trange
 
 from evoprompt.cli import argument_parser
@@ -27,7 +27,7 @@ Prompt 2: {prompt2}
 
 
 DE_COT_PROMPTS = [
-    "Step 1: Identify the different parts between the Prompt 1 and Prompt 2:\nPrompt 1: {prompt1}\nPrompt 2: {prompt2}",
+    "Step 1: Identify the main different parts between the Prompt 1 and Prompt 2:\nPrompt 1: {prompt1}\nPrompt 2: {prompt2}",
     "Step 2: Randomly mutate the different parts",
     "Step 3: Combine the different parts with Prompt 3, selectively replace it with the different parts in Step 2 and generate a new prompt.\nPrompt 3: {prompt3}",
     "Step 4: Cross over the prompt in the Step 3 with the following basic prompt and generate a final prompt bracketed with <prompt> and </prompt>:\nBasic Prompt: {basic_prompt}",
@@ -71,7 +71,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         # add small value to avoid zero chance of selection for some prompts
         scores = [prompt.score + 1e-6 for prompt in prompts]
         selection_probabilities = [score / sum(scores) for score in scores]
-        return choice(prompts, size=2, replace=False, p=selection_probabilities)
+        return get_rng().choice(
+            prompts, size=2, replace=False, p=selection_probabilities
+        )
 
     @abstractmethod
     def evolve(
@@ -289,51 +291,38 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         prompts_current_evolution: list[Prompt],
         current_iteration: int,
     ):
-        # TODO add description from paper
+        # TODO add description
 
         # DE needs best prompt for evolution
         best_prompt_current_evolution = max(
             prompts_current_evolution, key=lambda prompt: prompt.score
         )
 
-        response, messages, usage = self.evolution_model(
-            system_message=SYSTEM_MESSAGE,
-            prompt=DE_COT_PROMPTS[0].format(
-                prompt1=prompt_1,
-                prompt2=prompt_2,
-            ),
-        )
-        # input(messages)
-        # input(response)
-        response, messages, usage = self.evolution_model(
-            system_message=SYSTEM_MESSAGE,
-            prompt=DE_COT_PROMPTS[1],
-            history=messages,
-        )
-        # input(messages)
-        # input(response)
-        response, messages, usage = self.evolution_model(
-            system_message=SYSTEM_MESSAGE,
-            prompt=DE_COT_PROMPTS[2].format(
-                prompt3=best_prompt_current_evolution,
-                basic_prompt=prompts_current_evolution[current_iteration],
-            ),
-            history=messages,
-        )
-        # input(messages)
-        # input(response)
-        evolved_prompt, messages, usage = self.evolution_model(
-            system_message=SYSTEM_MESSAGE,
-            prompt=DE_COT_PROMPTS[3].format(
-                basic_prompt=prompts_current_evolution[current_iteration],
-            ),
-            history=messages,
-            stop="</prompt>",
-        )
-        # input(messages)
-        # input(evolved_prompt)
-        if "<prompt>" in evolved_prompt:
-            evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
+        messages = None
+        for idx, prompt in enumerate(DE_COT_PROMPTS):
+            response, messages, usage = self.evolution_model(
+                system_message=SYSTEM_MESSAGE,
+                prompt=prompt.format(
+                    prompt1=prompt_1,
+                    prompt2=prompt_2,
+                    prompt3=best_prompt_current_evolution,
+                    basic_prompt=prompts_current_evolution[current_iteration],
+                ),
+                history=messages,
+                stop="</prompt>" if idx == len(DE_COT_PROMPTS) - 1 else None,
+            )
+            logger.debug(
+                "Performed evolution (step %d) using DE-CoT:\n\tInputs: %s\n\tResponse: %s",
+                idx,
+                messages,
+                response,
+            )
+            # input(messages)
+            # input(response)
+
+        # at this point we should get a new prompt
+        if "<prompt>" in response:
+            response = response.split("<prompt>")[1].split("</prompt>")[0]
 
         logger.info(
             "DE-CoT-evolved prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",
@@ -341,10 +330,10 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             prompt_2,
             best_prompt_current_evolution,
             prompts_current_evolution[current_iteration],
-            evolved_prompt,
+            response,
         )
 
-        return evolved_prompt, usage
+        return response, usage
 
 
 def get_all_subclasses(cls):
