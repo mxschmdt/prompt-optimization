@@ -271,11 +271,21 @@ class Task(metaclass=ABCMeta):
         # whether we use the grammar to constrain the model output or not
         self.use_grammar = use_grammar
         self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(self)
+
         self.validation_dataset = self.load_validation_set(
             validation_dataset, validation_split
         )
-        if self.debug and len(self.validation_dataset) > 5:
-            self.validation_dataset = self.validation_dataset.select(range(5))
+        if self.debug and len(self.validation_dataset) > 10:
+            self.validation_dataset = self.validation_dataset.shuffle(42).select(
+                range(10)
+            )
+        else:
+            # NOTE currently we select a subset for validation
+            if len(self.validation_dataset) > 200:
+                self.validation_dataset = self.validation_dataset.shuffle(42).select(
+                    range(200)
+                )
+
         self.test_dataset = self.load_test_set(test_dataset, test_split)
         if self.debug and len(self.test_dataset) > 5:
             self.test_dataset = self.test_dataset.select(range(5))

@@ -153,7 +153,7 @@ class SQuAD(QuestionAnswering):
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
     ):
-        return super().load_validation_set("squad", "train[:200]")
+        return super().load_validation_set("squad", "train")
 
     def load_test_set(self, test_dataset: str, test_split: str | None):
         return super().load_test_set("squad", "validation")
