@@ -11,8 +11,8 @@ from evoprompt.task.text_classification import TextClassification
 from evoprompt.task.sentiment_analysis import SentimentAnalysis
 from evoprompt.task.topic_classification import AGNews, TREC
 from evoprompt.task.subjectivity_classification import Subj
-from evoprompt.task.summarization import SAMSum
-from evoprompt.task.simplification import ASSET
+from evoprompt.task.summarization import Summarization, SAMSum
+from evoprompt.task.simplification import Simplification, ASSET
 
 from evoprompt.utils import get_all_subclasses
 
@@ -32,6 +32,9 @@ def get_task(name: str, evaluation_model: LLMModel, **options):
 
 argument_parser.add_argument("--debug", "-d", action="store_true", default=None)
 argument_group = argument_parser.add_argument_group("Task arguments")
+argument_group.add_argument(
+    "--task", "-t", type=str, required=True, choices=tasks.keys()
+)
 argument_group.add_argument("--use-grammar", "-g", action="store_true")
 argument_group.add_argument(
     "--evaluation-strategy",
@@ -39,5 +42,7 @@ argument_group.add_argument(
     default="simple",
 )
 argument_group.add_argument(
-    "--task", "-t", type=str, required=True, choices=tasks.keys()
+    "--n-evaluation-demo",
+    type=int,
+    help="Number of demonstration examples per class used for evaluation",
 )

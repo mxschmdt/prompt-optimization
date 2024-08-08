@@ -262,15 +262,16 @@ class Task(metaclass=ABCMeta):
         use_grammar: bool,
         evaluation_strategy: EvaluationStrategyKey,
         validation_split: str | None = None,
+        use_evolution_demo: bool = False,
         test_split: str | None = None,
         debug: bool = False,
         **kwargs,
     ) -> None:
         self.model = model
         self.debug = debug
-        # whether we use the grammar to constrain the model output or not
         self.use_grammar = use_grammar
         self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(self)
+        self.use_evolution_demo = use_evolution_demo
 
         self.validation_dataset = self.load_validation_set(
             validation_dataset, validation_split
@@ -279,12 +280,11 @@ class Task(metaclass=ABCMeta):
             self.validation_dataset = self.validation_dataset.shuffle(42).select(
                 range(10)
             )
-        else:
-            # NOTE currently we select a subset for validation
-            if len(self.validation_dataset) > 200:
-                self.validation_dataset = self.validation_dataset.shuffle(42).select(
-                    range(200)
-                )
+        elif len(self.validation_dataset) > 200:
+            # NOTE currently we select a subset as validation set
+            self.validation_dataset = self.validation_dataset.shuffle(42).select(
+                range(200)
+            )
 
         self.test_dataset = self.load_test_set(test_dataset, test_split)
         if self.debug and len(self.test_dataset) > 5:
@@ -301,10 +301,12 @@ class Task(metaclass=ABCMeta):
     def predict(self, prompt: str, datum: DatasetDatum) -> tuple[str, ModelUsage]:
         # run model for inference using grammar to constrain output
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
+
         response, usage = self.model(
             system_message=SYSTEM_MESSAGE,
             prompt=prompt,
             prompt_appendix=self._get_prompt_text_for_datum(datum),
+            # grammar can be applied to constrain the model output
             grammar=self._get_grammar(datum) if self.use_grammar else None,
         )
 

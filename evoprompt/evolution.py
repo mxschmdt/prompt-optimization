@@ -10,7 +10,8 @@ from evoprompt.models import LLMModel
 from evoprompt.opt_types import ModelUsage, Prompt
 from evoprompt.optimization import PromptOptimization
 from evoprompt.task import Task
-from evoprompt.utils import log_calls, get_all_subclasses
+from evoprompt.template_de import get_de_prompt_template
+from evoprompt.utils import get_all_subclasses, log_calls
 
 logger = logging.getLogger(__name__)
 
@@ -24,18 +25,6 @@ GA_PROMPT = """
 Prompt 1: {prompt1}
 Prompt 2: {prompt2}
 2. Mutate the prompt generated in Step 1 and generate a final prompt bracketed with <prompt> and </prompt>.
-"""
-
-
-DE_PROMPT = """
-1. Identify the different parts between the Prompt 1 and Prompt 2:
-Prompt 1: {prompt1}
-Prompt 2: {prompt2}
-2. Randomly mutate the different parts
-3. Combine the different parts with Prompt 3, selectively replace it with the different parts in Step 2 and generate a new prompt.
-Prompt 3: {prompt3}
-4. Cross over the prompt in the Step 3 with the following basic prompt and generate a final prompt bracketed with <prompt> and </prompt>:
-Basic Prompt: {basic_prompt}
 """
 
 
@@ -59,6 +48,7 @@ class EvolutionAlgorithm(PromptOptimization):
             evaluation_model=evaluation_model,
             run_options=run_options,
         )
+        self.use_evolution_demo = run_options.get("use_evolution_demo", False)
 
         self.population_size = population_size
 
@@ -243,7 +233,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
         evolved_prompt, usage = self.evolution_model(
             system_message=SYSTEM_MESSAGE,
-            prompt=DE_PROMPT.format(
+            prompt=get_de_prompt_template(self.use_evolution_demo, self.task).format(
                 prompt1=prompt_1,
                 prompt2=prompt_2,
                 prompt3=best_prompt_current_evolution,
@@ -280,7 +270,8 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
 
 optimizers = {
-    algorithm.shorthand: algorithm for algorithm in EvolutionAlgorithm.__subclasses__()
+    algorithm.shorthand: algorithm
+    for algorithm in get_all_subclasses(EvolutionAlgorithm)
 }
 
 
@@ -292,4 +283,9 @@ def get_optimizer_class(name: str):
 
 argument_parser.add_argument(
     "--evolution-algorithm", "-a", type=str, choices=optimizers.keys(), default="ga"
+)
+argument_parser.add_argument(
+    "--use-evolution-demo",
+    action="store_true",
+    help="Whether to prepend a single demonstration example for evolution or not",
 )

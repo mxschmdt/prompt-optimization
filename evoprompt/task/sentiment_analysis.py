@@ -35,7 +35,7 @@ class HfSST2(SentimentAnalysis):
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
     ):
-        return super().load_validation_set("stanfordnlp/sst2", "validation[:200]")
+        return super().load_validation_set("stanfordnlp/sst2", "validation")
 
     def load_test_set(self, test_dataset: str, test_split: str | None):
         return super().load_test_set("stanfordnlp/sst2", "test")
@@ -128,7 +128,7 @@ class HfMovieReviews(SentimentAnalysis):
         self, validation_dataset: str | None, validation_split: str | None
     ):
         return super().load_validation_set(
-            "cornell-movie-review-data/rotten_tomatoes", "validation[:200]"
+            "cornell-movie-review-data/rotten_tomatoes", "validation"
         )
 
     def load_test_set(self, test_dataset: str, test_split: str | None):
