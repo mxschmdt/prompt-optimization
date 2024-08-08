@@ -86,13 +86,9 @@ class QuestionAnswering(Task):
     def _get_question_from_datum(self, datum: DatasetDatum):
         pass
 
-    @abstractmethod
-    def _get_gold_labels_from_datum(self, datum: DatasetDatum):
-        pass
-
     def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
         _id = self._get_id_from_datum(datum)
-        gold_answers = self._get_gold_labels_from_datum(datum)
+        gold_answers = self._get_gold_label_for_datum(datum)
         answer, usage = self.predict(prompt, datum)
         # TODO check if answer is lower-cased in metric computation
 
@@ -167,5 +163,5 @@ class SQuAD(QuestionAnswering):
     def _get_id_from_datum(self, datum: DatasetDatum):
         return datum["id"]
 
-    def _get_gold_labels_from_datum(self, datum: DatasetDatum):
+    def _get_gold_label_for_datum(self, datum: DatasetDatum):
         return datum["answers"]

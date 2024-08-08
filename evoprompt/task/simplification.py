@@ -42,10 +42,6 @@ class Simplification(Task):
     def _get_text_for_datum(self, datum: DatasetDatum) -> str:
         pass
 
-    @abstractmethod
-    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
-        pass
-
     def _aggregate_result(self, results: list[str]) -> float:
         return sum(results) / len(results)
 

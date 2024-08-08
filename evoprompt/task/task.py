@@ -331,6 +331,14 @@ class Task(metaclass=ABCMeta):
         pass
 
     @abstractmethod
+    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
+        pass
+
+    def _get_prompt_output_for_datum(self, datum: DatasetDatum) -> str:
+        # This method is needed for the demonstration example.
+        return self._get_gold_label_for_datum(datum)
+
+    @abstractmethod
     def _aggregate_result(self, results: list) -> float:
         pass
 
