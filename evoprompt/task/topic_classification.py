@@ -1,4 +1,6 @@
+import json
 from functools import lru_cache
+from pathlib import Path
 from typing import Mapping
 
 from datasets import load_dataset
@@ -78,3 +80,9 @@ class TREC(TextClassification):
         return [
             """You are given a question. You need to detect which category better describes the question. Answer with "Description", "Entity", "Expression", "Human", "Location", and "Number"."""
         ]
+
+    @property
+    def base_prompts(self):
+        initial_prompts_file = Path("evoprompt/initial_prompts/trec/prompts.json")
+        with initial_prompts_file.open() as json_file:
+            return json.load(json_file)

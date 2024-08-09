@@ -1,7 +1,9 @@
+import json
 import logging
 from abc import abstractmethod
 from argparse import Namespace
 from functools import lru_cache
+from pathlib import Path
 from typing import Mapping
 
 from datasets import load_dataset
@@ -84,6 +86,12 @@ class SST2(SentimentAnalysis):
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["label"]
 
+    @property
+    def base_prompts(self):
+        initial_prompts_file = Path("evoprompt/initial_prompts/sst-2/prompts.json")
+        with initial_prompts_file.open() as json_file:
+            return json.load(json_file)
+
 
 class SST5(SentimentAnalysis):
     shorthand = "sst5"
@@ -119,10 +127,9 @@ class SST5(SentimentAnalysis):
 
     @property
     def base_prompts(self):
-        #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-        return [
-            "In this task, you are given sentences from movie reviews. Based on the given review, classify it to one of the five classes: (1) terrible, (2) bad, (3) okay, (4) good, and (5) great."
-        ]
+        initial_prompts_file = Path("evoprompt/initial_prompts/sst-5/prompts.json")
+        with initial_prompts_file.open() as json_file:
+            return json.load(json_file)
 
 
 class HfMovieReviews(SentimentAnalysis):
@@ -174,6 +181,12 @@ class MovieReviews(SentimentAnalysis):
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["label"]
 
+    @property
+    def base_prompts(self):
+        initial_prompts_file = Path("evoprompt/initial_prompts/mr/prompts.json")
+        with initial_prompts_file.open() as json_file:
+            return json.load(json_file)
+
 
 class CustomerReviews(SentimentAnalysis):
     shorthand = "cr"
@@ -201,3 +214,9 @@ class CustomerReviews(SentimentAnalysis):
 
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["label"]
+
+    @property
+    def base_prompts(self):
+        initial_prompts_file = Path("evoprompt/initial_prompts/cr/prompts.json")
+        with initial_prompts_file.open() as json_file:
+            return json.load(json_file)

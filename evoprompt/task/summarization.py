@@ -1,6 +1,8 @@
+import json
 import logging
 from abc import abstractmethod
 from functools import lru_cache
+from pathlib import Path
 from typing import Mapping
 
 from evaluate import load as load_metric
@@ -73,3 +75,9 @@ class SAMSum(Summarization):
 
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["summary"]
+
+    @property
+    def base_prompts(self):
+        initial_prompts_file = Path("evoprompt/initial_prompts/sam/prompts.json")
+        with initial_prompts_file.open() as json_file:
+            return json.load(json_file)

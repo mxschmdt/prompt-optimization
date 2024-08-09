@@ -1,4 +1,6 @@
+import json
 from functools import lru_cache
+from pathlib import Path
 from typing import Mapping
 
 from datasets import load_dataset
@@ -46,3 +48,9 @@ class Subj(TextClassification):
         return [
             """In this task, you are given sentences from reviews. The task is to classify a sentence as "subjective" if the opinion of the sentence is subjective or as "objective" if the opinion of the sentence is objective."""
         ]
+
+    @property
+    def base_prompts(self):
+        initial_prompts_file = Path("evoprompt/initial_prompts/subj/prompts.json")
+        with initial_prompts_file.open() as json_file:
+            return json.load(json_file)
