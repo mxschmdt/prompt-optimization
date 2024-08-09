@@ -1,14 +1,14 @@
+import logging
 from abc import abstractmethod
 from functools import lru_cache
-import logging
 from typing import Mapping
 
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
+
 from evoprompt.models import LLMModel
 from evoprompt.task import Task
 from evoprompt.task.task import DatasetDatum
-
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +50,8 @@ class Simplification(Task):
         return "sari"
 
     @property
-    def base_prompt(self):
-        return "Given the English sentence, the simplification of the sentence is"
+    def base_prompts(self):
+        return ["Given the English sentence, the simplification of the sentence is"]
 
 
 class ASSET(Simplification):

@@ -97,17 +97,17 @@ class PromptOptimization:
     def get_initial_prompts(self, num_initial_prompts: int):
         paraphrases, paraphrase_usage = paraphrase_prompts(
             self.evolution_model,
-            self.task.base_prompt,
+            self.task.base_prompts[0],
             n=num_initial_prompts - 1,
             unique_paraphrases=True,
         )
         self.total_evolution_usage += paraphrase_usage
         logger.info(
             "Paraphrased prompt '%s': %s.",
-            self.task.base_prompt.replace("\r", "\\r").replace("\n", "\\n"),
+            self.task.base_prompts[0].replace("\r", "\\r").replace("\n", "\\n"),
             paraphrases,
         )
-        return [self.task.base_prompt] + paraphrases
+        return self.task.base_prompts + paraphrases
 
     def add_prompt(
         self,

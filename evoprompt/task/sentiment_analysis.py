@@ -24,9 +24,11 @@ class SentimentAnalysis(TextClassification):
         return {"negative": 0, "positive": 1}
 
     @property
-    def base_prompt(self):
+    def base_prompts(self):
         #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-        return 'In this task, you are given sentences from movie reviews. The task is to classify a sentence as "positive" if the sentiment of the sentence is positive or as "negative" if the sentiment of the sentence is negative.'
+        return [
+            """In this task, you are given sentences from movie reviews. The task is to classify a sentence as "positive" if the sentiment of the sentence is positive or as "negative" if the sentiment of the sentence is negative."""
+        ]
 
 
 class HfSST2(SentimentAnalysis):
@@ -116,9 +118,11 @@ class SST5(SentimentAnalysis):
         return dict(zip(classes, range(len(classes))))
 
     @property
-    def base_prompt(self):
+    def base_prompts(self):
         #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-        return "In this task, you are given sentences from movie reviews. Based on the given review, classify it to one of the five classes: (1) terrible, (2) bad, (3) okay, (4) good, and (5) great."
+        return [
+            "In this task, you are given sentences from movie reviews. Based on the given review, classify it to one of the five classes: (1) terrible, (2) bad, (3) okay, (4) good, and (5) great."
+        ]
 
 
 class HfMovieReviews(SentimentAnalysis):

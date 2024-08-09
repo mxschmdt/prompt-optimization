@@ -1,14 +1,14 @@
+import logging
 from abc import abstractmethod
 from functools import lru_cache
-import logging
 from typing import Mapping
 
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
+
 from evoprompt.models import LLMModel
 from evoprompt.task import Task
 from evoprompt.task.task import DatasetDatum
-
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,7 @@ class Summarization(Task):
         gold_label = self._get_gold_label_for_datum(datum)
         response, usage = self.predict(prompt=prompt, datum=datum)
         response = response.lower()
-        
+
         scores = self.metric.compute(predictions=[response], references=[gold_label])
 
         return scores["rougeL"], usage
@@ -44,15 +44,15 @@ class Summarization(Task):
         pass
 
     def _aggregate_result(self, results: list[str]) -> float:
-        return sum(results)/len(results)
+        return sum(results) / len(results)
 
     @property
     def metric_name(self):
         return "rougeL"
-    
+
     @property
-    def base_prompt(self):
-        return 'Please summarize the main context.'
+    def base_prompts(self):
+        return ["Please summarize the main context."]
 
 
 class SAMSum(Summarization):

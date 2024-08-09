@@ -138,7 +138,7 @@ class QuestionAnswering(Task):
         return "f1"
 
     @property
-    def base_prompt(self):
+    def base_prompts(self):
         # TODO find good prompt
         return """In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""
 

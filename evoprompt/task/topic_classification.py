@@ -2,6 +2,7 @@ from functools import lru_cache
 from typing import Mapping
 
 from datasets import load_dataset
+
 from evoprompt.models import LLMModel
 from evoprompt.task import TextClassification
 from evoprompt.task.task import DatasetDatum
@@ -32,9 +33,11 @@ class AGNews(TextClassification):
         return dict(zip(classes, range(len(classes))))
 
     @property
-    def base_prompt(self):
+    def base_prompts(self):
         #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-        return 'In this task, you are given a news article. Your task is to classify the article to one out of the four topics "World", "Sports", "Business", "Tech" if the article"s main topic is relevant to the world, sports, business, and technology, correspondingly. If you are not sure about the topic, choose the closest option.'
+        return [
+            """In this task, you are given a news article. Your task is to classify the article to one out of the four topics "World", "Sports", "Business", "Tech" if the article"s main topic is relevant to the world, sports, business, and technology, correspondingly. If you are not sure about the topic, choose the closest option."""
+        ]
 
 
 class TREC(TextClassification):
@@ -70,6 +73,8 @@ class TREC(TextClassification):
         return dict(zip(classes, range(len(classes))))
 
     @property
-    def base_prompt(self):
+    def base_prompts(self):
         #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-        return 'You are given a question. You need to detect which category better describes the question. Answer with "Description", "Entity", "Expression", "Human", "Location", and "Number".'
+        return [
+            """You are given a question. You need to detect which category better describes the question. Answer with "Description", "Entity", "Expression", "Human", "Location", and "Number"."""
+        ]

@@ -2,6 +2,7 @@ from functools import lru_cache
 from typing import Mapping
 
 from datasets import load_dataset
+
 from evoprompt.task import TextClassification
 from evoprompt.task.task import DatasetDatum
 
@@ -11,7 +12,6 @@ class Subj(TextClassification):
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
-
     ):
         return load_dataset(
             "csv",
@@ -41,6 +41,8 @@ class Subj(TextClassification):
         return dict(zip(classes, range(len(classes))))
 
     @property
-    def base_prompt(self):
+    def base_prompts(self):
         #  from the paper: RLPROMPT: Optimizing Discrete Text Prompts with Reinforcement Learning
-        return 'In this task, you are given sentences from reviews. The task is to classify a sentence as "subjective" if the opinion of the sentence is subjective or as "objective" if the opinion of the sentence is objective.'
+        return [
+            """In this task, you are given sentences from reviews. The task is to classify a sentence as "subjective" if the opinion of the sentence is subjective or as "objective" if the opinion of the sentence is objective."""
+        ]

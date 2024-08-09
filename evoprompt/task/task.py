@@ -408,5 +408,5 @@ class Task(metaclass=ABCMeta):
 
     @property
     @abstractmethod
-    def base_prompt(self) -> str:
+    def base_prompts(self) -> list[str]:
         pass
