@@ -59,6 +59,11 @@ class LLMModel(ABC):
     def register_arguments(cls, parser: ArgumentParser):
         pass
 
+    @property
+    @abstractmethod
+    def cache_key(self):
+        pass
+
 
 class Llama(LLMModel):
 
@@ -77,7 +82,7 @@ class Llama(LLMModel):
         if options.llama_path is not None:
             # use local file
             self.model = llama_cpp.Llama(
-                options.llama_path,
+                str(options.llama_path),
                 chat_format=options.chat_format,
                 chat_handler=options.chat_handler,
                 verbose=options.verbose > 1 or options.llama_verbose,
@@ -159,7 +164,7 @@ class Llama(LLMModel):
         group = parser.add_argument_group(f"{cls.__name__} model arguments")
         group.add_argument(
             "--llama-path",
-            type=str,
+            type=Path,
             help="Specify path to local Llama model, takes precedence over --llama-model",
         ),
         group.add_argument(
@@ -191,6 +196,11 @@ class Llama(LLMModel):
             action="store_true",
             help="Increase verbosity of Llama model",
         )
+
+    @property
+    def cache_key(self):
+        model_name = Path(self.model.model_path).stem
+        return f"llama-{model_name}"
 
 
 class OpenAI(LLMModel):
@@ -267,6 +277,10 @@ class OpenAI(LLMModel):
     def register_arguments(cls, parser: ArgumentParser):
         group = parser.add_argument_group("OpenAI model arguments")
         group.add_argument("--openai-model", "-m", type=str, default="gpt-3.5-turbo")
+
+    @property
+    def cache_key(self):
+        return f"openai-{self.model_name}"
 
 
 argument_group = argument_parser.add_argument_group("Model arguments")
