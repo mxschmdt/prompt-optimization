@@ -129,13 +129,15 @@ class PromptOptimization:
             initial_population += paraphrases
             logger.info(
                 "Paraphrased prompt '%s': %s.",
-                self.task.base_prompts[0].replace("\r", "\\r").replace("\n", "\\n"),
+                top_prompts[promptindex_to_paraphrase]
+                .replace("\r", "\\r")
+                .replace("\n", "\\n"),
                 paraphrases,
             )
             promptindex_to_paraphrase += 1
             promptindex_to_paraphrase %= len(top_prompts)
 
-        return self.task.base_prompts + paraphrases
+        return initial_population
 
     def add_prompt(
         self,
