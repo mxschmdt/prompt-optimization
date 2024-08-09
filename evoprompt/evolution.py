@@ -1,5 +1,6 @@
 import logging
 from abc import ABCMeta, abstractmethod
+import re
 from typing import Any
 
 from evoprompt.utils import get_rng
@@ -248,8 +249,18 @@ class DifferentialEvolution(EvolutionAlgorithm):
                 basic_prompt=prompts_current_evolution[current_iteration],
             ),
         )
-        if "<prompt>" in evolved_prompt:
-            evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
+        matches = re.findall(
+            # TODO make sure that regex matches also if </prompt> is missing
+            r"<prompt>(.*?)</prompt>",
+            evolved_prompt,
+            flags=(re.IGNORECASE | re.DOTALL),
+        )
+        if matches:
+            # we expect that the last match is where we find the prompt, other matches are part of the instruction (which the model repeats)
+            evolved_prompt = matches[-1]
+        else:
+            # TODO what to do in this case? Discard generated prompt directly?
+            pass
 
         logger.info(
             "DE-evolved prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",
