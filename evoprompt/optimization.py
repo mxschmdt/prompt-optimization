@@ -5,7 +5,7 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Optional
 
-from tqdm import trange
+from tqdm import tqdm, trange
 
 from evoprompt.models import LLMModel
 from evoprompt.opt_types import ModelUsage, OptTypeEncoder, Prompt
@@ -95,18 +95,46 @@ class PromptOptimization:
         return self.task.evaluate_validation(prompt, parent_histories)
 
     def get_initial_prompts(self, num_initial_prompts: int):
-        paraphrases, paraphrase_usage = paraphrase_prompts(
-            self.evolution_model,
-            self.task.base_prompts[0],
-            n=num_initial_prompts - 1,
-            unique_paraphrases=True,
+        # this implements the para_topk algorothm from https://github.com/beeevita/EvoPrompt
+        base_prompts = self.task.base_prompts
+
+        # evaluate all base prompts
+        logger.info("Evaluating base prompts.")
+        evaluation_results = [
+            self.evaluate_prompt(prompt, None)
+            for prompt in tqdm(base_prompts, desc="base prompts")
+        ]
+
+        # take at most half of the best prompts
+        sorted_results = sorted(
+            zip(evaluation_results, base_prompts),
+            key=lambda x: x[0][0],  # sort by score
+            reverse=True,  # best first
         )
-        self.total_evolution_usage += paraphrase_usage
-        logger.info(
-            "Paraphrased prompt '%s': %s.",
-            self.task.base_prompts[0].replace("\r", "\\r").replace("\n", "\\n"),
-            paraphrases,
-        )
+        top_prompts = [
+            prompt for _, prompt in sorted_results[: num_initial_prompts // 2]
+        ]
+        initial_population = top_prompts.copy()
+
+        # fill up the rest with paraphrases of the top prompts
+        promptindex_to_paraphrase = 0
+        while len(initial_population) < num_initial_prompts:
+            paraphrases, paraphrase_usage = paraphrase_prompts(
+                self.evolution_model,
+                top_prompts[promptindex_to_paraphrase],
+                n=1,
+                unique_paraphrases=True,
+            )
+            self.total_evolution_usage += paraphrase_usage
+            initial_population += paraphrases
+            logger.info(
+                "Paraphrased prompt '%s': %s.",
+                self.task.base_prompts[0].replace("\r", "\\r").replace("\n", "\\n"),
+                paraphrases,
+            )
+            promptindex_to_paraphrase += 1
+            promptindex_to_paraphrase %= len(top_prompts)
+
         return self.task.base_prompts + paraphrases
 
     def add_prompt(
