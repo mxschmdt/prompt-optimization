@@ -94,6 +94,21 @@ class PromptOptimization:
         )
         return self.task.evaluate_validation(prompt, parent_histories)
 
+    def get_initial_prompts(self, num_initial_prompts: int):
+        paraphrases, paraphrase_usage = paraphrase_prompts(
+            self.evolution_model,
+            self.task.base_prompt,
+            n=num_initial_prompts - 1,
+            unique_paraphrases=True,
+        )
+        self.total_evolution_usage += paraphrase_usage
+        logger.info(
+            "Paraphrased prompt '%s': %s.",
+            self.task.base_prompt.replace("\r", "\\r").replace("\n", "\\n"),
+            paraphrases,
+        )
+        return [self.task.base_prompt] + paraphrases
+
     def add_prompt(
         self,
         prompt: str,
@@ -159,21 +174,8 @@ class PromptOptimization:
         self.run_directory = initialize_run_directory(self.evolution_model)
         self.save_snapshot()
 
-        paraphrases, paraphrase_usage = paraphrase_prompts(
-            self.evolution_model,
-            self.task.base_prompt,
-            n=num_initial_prompts - 1,
-            unique_paraphrases=True,
-        )
-        self.total_evolution_usage += paraphrase_usage
-        logger.info(
-            "Paraphrased prompt '%s': %s.",
-            self.task.base_prompt.replace("\r", "\\r").replace("\n", "\\n"),
-            paraphrases,
-        )
-
         # the initial prompts
-        initial_prompts = [self.task.base_prompt] + paraphrases
+        initial_prompts = self.get_initial_prompts(num_initial_prompts)
         initial_prompts = self.add_prompts(
             initial_prompts, metas=[{"gen": 0} for _ in initial_prompts]
         )
