@@ -8,6 +8,7 @@ from typing import Mapping
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
 
+from evoprompt.helpers.prompts import BasePromptsFromJsonMixin
 from evoprompt.models import LLMModel
 from evoprompt.task import Task
 from evoprompt.task.task import DatasetDatum
@@ -52,13 +53,10 @@ class Summarization(Task):
     def metric_name(self):
         return "rougeL"
 
-    @property
-    def base_prompts(self):
-        return ["Please summarize the main context."]
 
-
-class SAMSum(Summarization):
+class SAMSum(BasePromptsFromJsonMixin, Summarization):
     shorthand = "sams"
+    base_prompts_file = "evoprompt/initial_prompts/sam/prompts.json"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(
@@ -75,9 +73,3 @@ class SAMSum(Summarization):
 
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["summary"]
-
-    @property
-    def base_prompts(self):
-        initial_prompts_file = Path("evoprompt/initial_prompts/sam/prompts.json")
-        with initial_prompts_file.open() as json_file:
-            return json.load(json_file)

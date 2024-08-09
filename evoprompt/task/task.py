@@ -273,7 +273,16 @@ class Task(metaclass=ABCMeta):
         self.model = model
         self.debug = debug
         self.use_grammar = use_grammar
+
         self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(self)
+        logger.info(
+            f"using evaluation strategy: {self.evaluation_strategy.__class__.__name__}"
+        )
+        if hasattr(self.evaluation_strategy, "early_stopping"):
+            logger.info(
+                f"using early stopping: {self.evaluation_strategy.early_stopping}",
+            )
+
         self.use_evolution_demo = use_evolution_demo
 
         self.validation_dataset = self.load_validation_set(
@@ -361,15 +370,6 @@ class Task(metaclass=ABCMeta):
         dataset_iterator = self.evaluation_strategy.get_dataset_iterator(
             dataset, parent_histories
         )
-
-        logger.info(
-            f"using evaluation strategy: {self.evaluation_strategy.__class__.__name__}"
-        )
-        if hasattr(self.evaluation_strategy, "early_stopping"):
-            logger.info(
-                f"using early stopping: {self.evaluation_strategy.early_stopping}",
-            )
-
         results: list = []
         evaluation_usage = ModelUsage()
         evaluation_history = []

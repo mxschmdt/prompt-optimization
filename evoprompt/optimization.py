@@ -48,7 +48,7 @@ def paraphrase_prompts(
             or paraphrase not in paraphrases
             or max_tries - num_tries == n - len(paraphrases)
         ):
-            # add paraphrase only if not already present if unique_paraphrases==True
+            # add paraphrase only if unique_paraphrases==True and (if not already present or if the attempts run out)
             paraphrases.append(paraphrase)
 
     assert len(paraphrases) == n, "Requested %d paraphrases, but %d were generated." % (

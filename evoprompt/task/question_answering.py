@@ -139,8 +139,8 @@ class QuestionAnswering(Task):
 
     @property
     def base_prompts(self):
-        # TODO find good prompt
-        return """In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""
+        # TODO find good base prompts
+        return ["""In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""]
 
 
 class SQuAD(QuestionAnswering):

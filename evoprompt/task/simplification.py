@@ -8,6 +8,7 @@ from typing import Mapping
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
 
+from evoprompt.helpers.prompts import BasePromptsFromJsonMixin
 from evoprompt.models import LLMModel
 from evoprompt.task import Task
 from evoprompt.task.task import DatasetDatum
@@ -51,13 +52,10 @@ class Simplification(Task):
     def metric_name(self):
         return "sari"
 
-    @property
-    def base_prompts(self):
-        return ["Given the English sentence, the simplification of the sentence is"]
 
-
-class ASSET(Simplification):
+class ASSET(BasePromptsFromJsonMixin, Simplification):
     shorthand = "asset"
+    base_prompts_file = "evoprompt/initial_prompts/asset/prompts.json"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(
@@ -74,9 +72,3 @@ class ASSET(Simplification):
 
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["simplifications"]
-
-    @property
-    def base_prompts(self):
-        initial_prompts_file = Path("evoprompt/initial_prompts/asset/prompts.json")
-        with initial_prompts_file.open() as json_file:
-            return json.load(json_file)
