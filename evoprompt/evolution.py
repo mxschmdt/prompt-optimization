@@ -250,14 +250,18 @@ class DifferentialEvolution(EvolutionAlgorithm):
             ),
         )
         matches = re.findall(
-            # TODO make sure that regex matches also if </prompt> is missing
-            r"<prompt>(.*?)</prompt>",
+            # regex that matches any characters between last pair of <prompt></prompt>, also if </prompt> is missing
+            r"<prompt>(?!.*<prompt>)(?:(.*)</prompt>|(.*))",
             evolved_prompt,
             flags=(re.IGNORECASE | re.DOTALL),
         )
-        if matches:
-            # we expect that the last match is where we find the prompt, other matches are part of the instruction (which the model repeats)
-            evolved_prompt = matches[-1]
+        if matches and any(matches[0]):
+            # there is always only a single match, and one group should be non-empty
+            if matches[0][0]:
+                evolved_prompt = matches[0][0]
+            else:
+                assert matches[0][1]
+                evolved_prompt = matches[0][1]
         else:
             # TODO what to do in this case? Discard generated prompt directly?
             pass

@@ -102,7 +102,7 @@ def get_de_prompt_template(use_demonstration_example: bool, task: None | Task = 
     if use_demonstration_example:
         assert (
             task is not None
-        ), "Task cannot be done if demonstation data should be used."
+        ), "Task cannot be None if demonstation data should be used."
 
         if isinstance(task, (TextClassification, Summarization)):
             return DE_PROMPT_WITH_DEMONSTRATION_SIM
