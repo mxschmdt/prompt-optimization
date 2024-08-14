@@ -1,7 +1,6 @@
 numpy
 datasets>=2.20
 evaluate
-ring
 llama-cpp-python
 tqdm
 graphviz

@@ -7,7 +7,6 @@ from pathlib import Path
 from statistics import mean
 from typing import Iterable, Literal, Union
 
-import ring
 from datasets import Dataset, load_dataset
 from llama_cpp import LlamaGrammar
 from tqdm import tqdm
@@ -302,12 +301,6 @@ class Task(metaclass=ABCMeta):
         if self.debug and len(self.test_dataset) > 5:
             self.test_dataset = self.test_dataset.shuffle(42).select(range(5))
 
-        # cache evaluation runs to disk in a specific shelf for each model
-        cache_path = Path(".cache_dir") / self.model.cache_key
-        cache_path.parent.mkdir(exist_ok=True, parents=True)
-        shelf = shelve.open(cache_path)
-        self._evaluate_sample = ring.shelve(shelf)(self._evaluate_sample)
-
     def load_validation_set(
         self, validation_dataset: str, validation_split: str | None
     ):
@@ -334,7 +327,7 @@ class Task(metaclass=ABCMeta):
         return response, usage
 
     @abstractmethod
-    def _get_grammer(self, datum: DatasetDatum) -> LlamaGrammar:
+    def _get_grammar(self, datum: DatasetDatum) -> LlamaGrammar:
         pass
 
     @abstractmethod

@@ -33,8 +33,8 @@ class TextClassification(Task):
         classification_result = "incorrect" if answer_label != gold_label else "correct"
         return classification_result, usage
 
-    @lru_cache
-    def _get_grammer(self, datum: DatasetDatum, verbose: bool = False):
+    # @lru_cache
+    def _get_grammar(self, datum: DatasetDatum, verbose: bool = False):
         return LlamaGrammar.from_string(
             "root ::= ({})".format(
                 "|".join(('"' + cons + '"') for cons in self._get_label_mapping())

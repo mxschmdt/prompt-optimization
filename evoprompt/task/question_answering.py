@@ -54,7 +54,7 @@ class QuestionAnswering(Task):
         self.metric = load_metric("squad")
 
     @lru_cache
-    def _get_grammer(self, datum: DatasetDatum) -> LlamaGrammar:
+    def _get_grammar(self, datum: DatasetDatum) -> LlamaGrammar:
         # context-sensitive grammar
         context = self._get_context_from_datum(datum)
         try:

@@ -32,7 +32,7 @@ class Summarization(Task):
         return scores["rougeL"], usage
 
     @lru_cache
-    def _get_grammer(self, datum: DatasetDatum, verbose: bool = False):
+    def _get_grammar(self, datum: DatasetDatum, verbose: bool = False):
         return None
 
     def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:

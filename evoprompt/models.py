@@ -5,7 +5,7 @@ from argparse import ArgumentParser, Namespace
 from pathlib import Path
 from typing import Any, ClassVar
 
-import huggingface_hub
+import joblib
 import llama_cpp
 import openai
 
@@ -17,6 +17,16 @@ logger = logging.getLogger(__name__)
 
 
 current_directory = Path(__file__).resolve().parent
+
+mem = joblib.Memory(location=".cache_dir", verbose=0)
+
+
+@mem.cache
+def get_model_completion(model, chat, *args, **kwargs):
+    if chat:
+        return model.create_chat_completion(*args, **kwargs)
+    else:
+        return model.create_completion(*args, **kwargs)
 
 
 class LLMModel(ABC):
@@ -39,30 +49,60 @@ class LLMModel(ABC):
         self.usage = ModelUsage()
         self.chat = options.chat
 
-    @abstractmethod
-    def __call__(
+    def create_completion(
         self,
         system_message: str | None,
         prompt: str,
         *,
-        prompt_appendix: str,
-        prompt_prefix: str,
-        prompt_suffix: str,
-        chat: bool | None,
-        stop: str,
-        max_tokens: int,
+        prompt_appendix: str = "",
+        prompt_prefix: str = "",
+        prompt_suffix: str = "",
+        chat: bool | None = None,
+        stop: str = None,
+        max_tokens: int = None,
+        history: dict = None,
         **kwargs: Any,
-    ) -> Any:
+    ) -> tuple[str, ModelUsage]:
+        return self._create_completion(
+            system_message=system_message,
+            prompt=prompt,
+            prompt_appendix=prompt_appendix,
+            prompt_prefix=prompt_prefix,
+            prompt_suffix=prompt_suffix,
+            chat=chat,
+            stop=stop,
+            max_tokens=max_tokens,
+            history=history,
+            **kwargs,
+        )
+
+    @abstractmethod
+    def _create_completion(
+        self,
+        system_message: str | None,
+        prompt: str,
+        *,
+        prompt_appendix: str = "",
+        prompt_prefix: str = "",
+        prompt_suffix: str = "",
+        chat: bool | None = None,
+        stop: str = None,
+        max_tokens: int = None,
+        history: dict = None,
+        **kwargs: Any,
+    ) -> tuple[str, ModelUsage]:
         pass
+
+    def __call__(
+        self,
+        *args,
+        **kwargs,
+    ) -> tuple[str, ModelUsage]:
+        return self.create_completion(*args, **kwargs)
 
     @classmethod
     @abstractmethod
     def register_arguments(cls, parser: ArgumentParser):
-        pass
-
-    @property
-    @abstractmethod
-    def cache_key(self):
         pass
 
 
@@ -106,10 +146,11 @@ class Llama(LLMModel):
                 n_gpu_layers=n_gpu_layers,
                 n_threads=n_threads,
                 n_ctx=n_ctx,
+                # max_tokens=2,
                 **kwargs,
             )
 
-    def __call__(
+    def _create_completion(
         self,
         system_message: str | None,
         prompt: str,
@@ -145,7 +186,17 @@ class Llama(LLMModel):
                         "content": system_message,
                     },
                 )
-            response = self.model.create_chat_completion(
+            if "grammar" in kwargs and kwargs["grammar"] is not None:
+                # grammer cannot be pickled therefore we cannot use caching when a grammar is provided
+                # logger.warnning
+                model_fn = get_model_completion.func
+            else:
+                # use cached function
+                model_fn = get_model_completion
+
+            response = model_fn(
+                self.model,
+                chat,
                 messages=messages,
                 stop=stop,
                 max_tokens=max_tokens,
@@ -220,11 +271,6 @@ class Llama(LLMModel):
             action="store_true",
             help="Increase verbosity of Llama model",
         )
-
-    @property
-    def cache_key(self):
-        model_name = Path(self.model.model_path).stem
-        return f"llama-{model_name}"
 
 
 class OpenAI(LLMModel):
@@ -301,10 +347,6 @@ class OpenAI(LLMModel):
     def register_arguments(cls, parser: ArgumentParser):
         group = parser.add_argument_group("OpenAI model arguments")
         group.add_argument("--openai-model", "-m", type=str, default="gpt-3.5-turbo")
-
-    @property
-    def cache_key(self):
-        return f"openai-{self.model_name}"
 
 
 argument_group = argument_parser.add_argument_group("Model arguments")
