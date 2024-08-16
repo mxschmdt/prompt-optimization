@@ -67,12 +67,12 @@ class LLMModel(ABC):
         prompt_suffix: str = "",
         chat: bool | None = None,
         stop: str = None,
-        max_tokens: int = None,
         history: dict = None,
         **kwargs: Any,
     ) -> tuple[str, ModelUsage]:
         if chat is None:
             chat = self.chat
+        max_tokens = kwargs.pop("max_tokens", self.options.max_tokens)
 
         # create prompt
         prompt = prompt_prefix + prompt + prompt_suffix + prompt_appendix
@@ -333,5 +333,10 @@ argument_group.add_argument(
 argument_group.add_argument(
     "--disable-cache",
     action="store_true",
+)
+argument_group.add_argument(
+    "--max-tokens",
+    type=int,
+    help="Maximum number of tokens being generated from LLM. ",
 )
 argument_group.add_argument("--chat", "-c", action="store_true")
