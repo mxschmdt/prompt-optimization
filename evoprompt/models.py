@@ -75,7 +75,6 @@ class LLMModel(ABC):
     ) -> tuple[str, ModelUsage]:
         if chat is None:
             chat = self.chat
-        max_tokens = kwargs.pop("max_tokens", self.options.max_tokens)
 
         # create prompt
         prompt = prompt_prefix + prompt + prompt_suffix + prompt_appendix
