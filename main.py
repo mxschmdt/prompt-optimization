@@ -62,7 +62,7 @@ if __name__ == "__main__":
         logger.info("DEBUG mode: Do a quick run")
 
     # set up evolution model
-    evolution_model = LLMModel.get_model(options.evolution_engine, options)
+    evolution_model = LLMModel.get_model(options.evolution_engine, options=options)
 
     match options.evolution_engine:
         case "llama":
