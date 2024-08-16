@@ -5,25 +5,19 @@ from abc import ABC, abstractmethod
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 from typing import Any, Callable, ClassVar
+import warnings
 
-import joblib
 import llama_cpp
 import openai
+from diskcache import Cache
 
 from evoprompt.cli import argument_parser
 from evoprompt.opt_types import ModelUsage
 from evoprompt.utils import get_seed
 
 logger = logging.getLogger(__name__)
-
-
-mem = joblib.Memory(location=".cache_dir", verbose=0)
-
-
-@mem.cache(ignore=["func"])
-def cached_function_call(func, cache_key, *args, **kwargs):
-    # `cache_key` is added to the cache key (e.g., to distinguish between different models), but it is not used in the function
-    return func(*args, **kwargs)
+logging.captureWarnings(True)
+warnings.simplefilter("once")
 
 
 class LLMModel(ABC):
@@ -42,22 +36,10 @@ class LLMModel(ABC):
             raise ValueError("Model %s does not exist", name)
         return cls.models[name](options=options, **kwargs)
 
-    def _compute_cache_key(self, name):
+    @functools.lru_cache
+    def _compute_cache_key(self, name, **kwargs):
         # we use a tuple of the model name, the options, and the kwargs as the cache key
-        return (
-            (name,)
-            + tuple((key, value) for key, value in self.options.__dict__.items())
-            + tuple((key, value) for key, value in self.kwargs.items())
-        )
-        # NOTE this implementation would be better but it does not produce deterministic results, maybe with another cache library/backend?
-        # return functools._make_key(
-        #     (
-        #         (name,)
-        #         + tuple((key, value) for key, value in self.options.__dict__.items())
-        #     ),
-        #     self.kwargs,
-        #     typed=True,
-        # )
+        return (name,) + tuple((key, value) for key, value in kwargs.items())
 
     def __init__(self, options: Namespace, **kwargs):
         self.usage = ModelUsage()
@@ -66,6 +48,13 @@ class LLMModel(ABC):
         # store kwargs for caching
         self.options = options
         self.kwargs = kwargs
+
+        # set up caching for model calls
+        if not options.disable_cache:
+            cache = Cache(Path(".cache_dir", self.model_cache_key))
+            self._call_model_cached = cache.memoize(typed=True, ignore=[0, "func"])(
+                self._call_model_cached
+            )
 
     def create_completion(
         self,
@@ -142,15 +131,21 @@ class LLMModel(ABC):
     ):
         if "grammar" in kwargs and kwargs["grammar"] is not None:
             # grammar cannot be pickled therefore we cannot use caching when a grammar is provided
-            # logger.warnning
+            warnings.warn("Caching is disabled when a grammar is provided.")
             use_cache = False
 
         if use_cache:
             # use cached function call
-            cache_key = self._compute_cache_key(model_completion_fn.__name__)
-            return cached_function_call(model_completion_fn, cache_key, **kwargs)
+            cache_key = self._compute_cache_key(
+                model_completion_fn.__name__, **self.options.__dict__, **self.kwargs
+            )
+            return self._call_model_cached(model_completion_fn, cache_key, **kwargs)
         else:
             return model_completion_fn(**kwargs)
+
+    def _call_model_cached(self, func, cache_key, *args, **kwargs):
+        # `cache_key` is added to the cache key (e.g., to distinguish between different models), but it is not used in the function
+        return func(*args, **kwargs)
 
     @classmethod
     @abstractmethod
@@ -168,13 +163,11 @@ class Llama(LLMModel):
         n_ctx: int = 4096,
         **kwargs,
     ) -> None:
-        # pass all arguments to super constructor which should be taken into account for caching
-        super().__init__(options=options, n_ctx=n_ctx, **kwargs)
-
         # initialize model
+        add_kwargs = {}
         seed = get_seed()
         if seed is not None:
-            kwargs["seed"] = seed
+            add_kwargs["seed"] = seed
 
         if options.llama_path is not None:
             # use local file
@@ -186,8 +179,10 @@ class Llama(LLMModel):
                 n_gpu_layers=n_gpu_layers,
                 n_threads=n_threads,
                 n_ctx=n_ctx,
+                **add_kwargs,
                 **kwargs,
             )
+            self.model_name = Path(options.llama_path).stem
         else:
             # use pre-trained model from HF hub
             self.model = llama_cpp.Llama.from_pretrained(
@@ -199,8 +194,16 @@ class Llama(LLMModel):
                 n_gpu_layers=n_gpu_layers,
                 n_threads=n_threads,
                 n_ctx=n_ctx,
+                **add_kwargs,
                 **kwargs,
             )
+            self.model_name = Path(
+                options.llama_model, options.llama_model_file
+            ).with_suffix("")
+
+        # pass all arguments to super constructor which should be taken into account for caching
+        # needs to be called after model is initialized
+        super().__init__(options=options, n_ctx=n_ctx, **kwargs)
 
     def _create_completion(
         self,
@@ -225,6 +228,10 @@ class Llama(LLMModel):
 
         usage = ModelUsage(**response["usage"])
         return response_text, usage
+
+    @property
+    def model_cache_key(self):
+        return self.model_name
 
     @classmethod
     def register_arguments(cls, parser: ArgumentParser):
@@ -271,14 +278,13 @@ class OpenAI(LLMModel):
     def __init__(
         self,
         options: Namespace,
-        # verbose: bool = False,
         **kwargs,
     ) -> None:
-        super().__init__(options, **kwargs)
-
         # initialize client for API calls
         self.openai_client = openai.OpenAI(**kwargs)
         self.model_name = options.openai_model
+
+        super().__init__(options, **kwargs)
 
     def _create_completion(
         self,
@@ -306,6 +312,10 @@ class OpenAI(LLMModel):
         usage = ModelUsage(**response.usage.__dict__)
         return response_text, usage
 
+    @property
+    def model_cache_key(self):
+        return self.model_name
+
     @classmethod
     def register_arguments(cls, parser: ArgumentParser):
         group = parser.add_argument_group("OpenAI model arguments")
@@ -319,5 +329,9 @@ argument_group.add_argument(
     type=str,
     choices=LLMModel.models.keys(),
     default="llama",
+)
+argument_group.add_argument(
+    "--disable-cache",
+    action="store_true",
 )
 argument_group.add_argument("--chat", "-c", action="store_true")
