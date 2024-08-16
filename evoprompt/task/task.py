@@ -1,11 +1,9 @@
 import logging
-import shelve
 from abc import ABCMeta, abstractmethod
 from collections import deque
 from dataclasses import KW_ONLY, dataclass
-from pathlib import Path
 from statistics import mean
-from typing import Iterable, Literal, Union
+from typing import Any, Iterable, Literal
 
 from datasets import Dataset, load_dataset
 from llama_cpp import LlamaGrammar
@@ -265,6 +263,7 @@ class Task(metaclass=ABCMeta):
         evaluation_strategy: EvaluationStrategyKey,
         validation_split: str | None = None,
         use_evolution_demo: bool = False,
+        n_evaluation_demo: int | None = None,
         test_split: str | None = None,
         debug: bool = False,
         **kwargs,
@@ -272,6 +271,7 @@ class Task(metaclass=ABCMeta):
         self.model = model
         self.debug = debug
         self.use_grammar = use_grammar
+        self.n_evaluation_demo = n_evaluation_demo
 
         self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(self)
         logger.info(
@@ -287,6 +287,10 @@ class Task(metaclass=ABCMeta):
         self.validation_dataset = self.load_validation_set(
             validation_dataset, validation_split
         )
+
+        # get demonstration samples
+        self.demonstration_samples = self.get_demonstration_samples()
+
         if self.debug and len(self.validation_dataset) > 10:
             self.validation_dataset = self.validation_dataset.shuffle(42).select(
                 range(10)
@@ -309,13 +313,38 @@ class Task(metaclass=ABCMeta):
     def load_test_set(self, test_dataset: str, test_split: str | None):
         return load_dataset(test_dataset, split=test_split)
 
+    def get_demonstration_samples(self) -> list[DatasetDatum]:
+        if self.n_evaluation_demo is None or self.n_evaluation_demo <= 0:
+            return []
+
+        # get demonstration samples from validation set
+        samples_ids = self._get_demonstration_sample_ids(
+            self.validation_dataset, self.n_evaluation_demo
+        )
+        # retrieve demonstration samples from validation set
+        demonstration_samples = self.validation_dataset.filter(
+            lambda _, idx: idx in samples_ids, with_indices=True
+        )
+        # remove demonstration samples from validation set
+        self.validation_dataset = self.validation_dataset.filter(
+            lambda _, idx: idx not in samples_ids, with_indices=True
+        )
+        return demonstration_samples
+
+    @abstractmethod
+    def _get_demonstration_sample_ids(
+        self, dataset: Dataset, n_evaluation_demo: int
+    ) -> list[Any]:
+        pass
+
     def predict(self, prompt: str, datum: DatasetDatum) -> tuple[str, ModelUsage]:
         # run model for inference using grammar to constrain output
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
         response, _, usage = self.model(
             system_message=SYSTEM_MESSAGE,
             prompt=prompt,
-            prompt_appendix=self._get_prompt_text_for_datum(datum),
+            prompt_suffix="\n" + self._get_prompt_text_for_datum(datum),
+            prompt_appendix="\nResponse: ",
             # grammar can be applied to constrain the model output
             grammar=self._get_grammar(datum) if self.use_grammar else None,
         )
@@ -344,9 +373,10 @@ class Task(metaclass=ABCMeta):
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         pass
 
+    @abstractmethod
+    # This method is needed for the demonstration examples.
     def _get_prompt_output_for_datum(self, datum: DatasetDatum) -> str:
-        # This method is needed for the demonstration example.
-        return self._get_gold_label_for_datum(datum)
+        pass
 
     @abstractmethod
     def _aggregate_result(self, results: list) -> float:
@@ -365,6 +395,14 @@ class Task(metaclass=ABCMeta):
         results: list = []
         evaluation_usage = ModelUsage()
         evaluation_history = []
+
+        # augment prompt with demonstration samples
+        prompt += "".join(
+            [
+                f"\n{self._get_prompt_text_for_datum(datum)}\nResponse: {self._get_prompt_output_for_datum(datum)}"
+                for datum in self.demonstration_samples
+            ]
+        )
 
         for datum in dataset_iterator:
             result, usage = self._evaluate_sample(prompt, datum)
