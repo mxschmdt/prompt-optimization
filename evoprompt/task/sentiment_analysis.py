@@ -1,16 +1,11 @@
-import json
 import logging
-from abc import abstractmethod
-from argparse import Namespace
-from functools import lru_cache
-from pathlib import Path
+from functools import cache
 from typing import Mapping
 
 from datasets import load_dataset
-from llama_cpp import LlamaGrammar
 
 from evoprompt.helpers.prompts import BasePromptsFromJsonMixin
-from evoprompt.task import Task, TextClassification
+from evoprompt.task import TextClassification
 from evoprompt.task.task import DatasetDatum
 
 logger = logging.getLogger(__name__)
@@ -22,13 +17,14 @@ logger = logging.getLogger(__name__)
 
 
 class SentimentAnalysis(TextClassification):
-    @lru_cache
-    def _get_label_mapping(self) -> Mapping:
+    @staticmethod
+    @cache
+    def _get_label_mapping() -> Mapping:
         return {"negative": 0, "positive": 1}
 
 
 class HfSST2(BasePromptsFromJsonMixin, SentimentAnalysis):
-    shorthand = "hf-sst2"
+    shorthand = "sst2-hf"
     base_prompts_file = "evoprompt/initial_prompts/sst-2/prompts.json"
 
     def load_validation_set(
@@ -111,14 +107,15 @@ class SST5(BasePromptsFromJsonMixin, SentimentAnalysis):
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["label"]
 
-    @lru_cache
-    def _get_label_mapping(self) -> Mapping:
+    @staticmethod
+    @cache
+    def _get_label_mapping() -> Mapping:
         classes = ["terrible", "bad", "okay", "good", "great"]
         return dict(zip(classes, range(len(classes))))
 
 
 class HfMovieReviews(BasePromptsFromJsonMixin, SentimentAnalysis):
-    shorthand = "hf-mr"
+    shorthand = "mr-hf"
     base_prompts_file = "evoprompt/initial_prompts/mr/prompts.json"
 
     def load_validation_set(

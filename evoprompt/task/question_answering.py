@@ -1,7 +1,8 @@
 import logging
 import re
 from abc import abstractmethod
-from functools import lru_cache
+from functools import cache, lru_cache
+from typing import Iterable
 
 from datasets import Dataset
 from evaluate import load as load_metric
@@ -9,6 +10,7 @@ from llama_cpp import LlamaGrammar
 
 from evoprompt.opt_types import ModelUsage
 from evoprompt.task.task import DatasetDatum, Task
+from evoprompt.utils import get_rng
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +55,7 @@ class QuestionAnswering(Task):
 
         self.metric = load_metric("squad")
 
-    @lru_cache
+    @cache
     def _get_grammar(self, datum: DatasetDatum) -> LlamaGrammar:
         # context-sensitive grammar
         context = self._get_context_from_datum(datum)
@@ -74,6 +76,12 @@ class QuestionAnswering(Task):
             "\nContext: " + '"' + context + '"' + "\nQuestion: " + '"' + question + '"'
         )
 
+    def _get_demonstration_sample_ids(
+        self, dataset: Dataset, n_evaluation_demo: int
+    ) -> Iterable[int]:
+        # select demonstration samples uniformly at random
+        return get_rng().choice(len(dataset), n_evaluation_demo, replace=False)
+
     @abstractmethod
     def _get_id_from_datum(self, datum: DatasetDatum):
         pass
@@ -89,8 +97,23 @@ class QuestionAnswering(Task):
     def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
         _id = self._get_id_from_datum(datum)
         gold_answers = self._get_gold_label_for_datum(datum)
-        answer, usage = self.predict(prompt, datum)
-        # TODO check if answer is lower-cased in metric computation
+        response, usage = self.predict(prompt, datum)
+        response = response.lower()
+
+        if not self.use_grammar:
+            # if we do not use a grammar, we need to extract the answer from the response
+            # otherwise the answer is from the context as enforced by the grammar
+            matches = re.findall(
+                # regex that matches class labels after "Response: "
+                rf"(?:Response:\s?)?(.+)",
+                response.splitlines()[-1],
+                flags=re.IGNORECASE,
+            )
+            # look for an answer in the response, if not found, use whole response
+            if matches:
+                answer = matches[-1]
+            else:
+                answer = response
 
         result = self.metric.compute(
             predictions=[{"prediction_text": answer, "id": _id}],
@@ -140,7 +163,9 @@ class QuestionAnswering(Task):
     @property
     def base_prompts(self):
         # TODO find good base prompts
-        return ["""In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""]
+        return [
+            """In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""
+        ]
 
 
 class SQuAD(QuestionAnswering):
@@ -165,3 +190,6 @@ class SQuAD(QuestionAnswering):
 
     def _get_gold_label_for_datum(self, datum: DatasetDatum):
         return datum["answers"]
+
+    def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str:
+        return self._get_gold_label_for_datum(datum)["text"][0]

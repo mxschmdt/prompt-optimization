@@ -1,12 +1,9 @@
-import json
-from functools import lru_cache
-from pathlib import Path
+from functools import cache, lru_cache
 from typing import Mapping
 
 from datasets import load_dataset
 
 from evoprompt.helpers.prompts import BasePromptsFromJsonMixin
-from evoprompt.models import LLMModel
 from evoprompt.task import TextClassification
 from evoprompt.task.task import DatasetDatum
 
@@ -31,8 +28,9 @@ class AGNews(BasePromptsFromJsonMixin, TextClassification):
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["label"]
 
-    @lru_cache
-    def _get_label_mapping(self) -> Mapping:
+    @staticmethod
+    @cache
+    def _get_label_mapping() -> Mapping:
         classes = ["world", "sports", "business", "tech"]
         return dict(zip(classes, range(len(classes))))
 

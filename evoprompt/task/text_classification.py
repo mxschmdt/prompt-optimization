@@ -1,13 +1,14 @@
-from abc import abstractmethod
 import logging
 import re
+from abc import abstractmethod
+from functools import lru_cache
 from typing import Any, Mapping
 
 from datasets import Dataset
 from llama_cpp import LlamaGrammar
+
 from evoprompt.task import Task
 from evoprompt.task.task import DatasetDatum
-
 
 logger = logging.getLogger(__name__)
 
@@ -17,12 +18,13 @@ class TextClassification(Task):
         gold_label = self._get_gold_label_for_datum(datum)
         class_mapping = self._get_label_mapping()
         response, usage = self.predict(prompt=prompt, datum=datum)
+        response = response.lower()
         if self.use_grammar:
             # model output is from label space
             answer_label = class_mapping[response]
         else:
             matches = re.findall(
-                # regex that matches "negative" or "positive" after "Response: "
+                # regex that matches class labels after "Response: "
                 rf"Response: ({'|'.join(class_mapping.keys())})",
                 response,
                 flags=re.IGNORECASE,
@@ -30,9 +32,18 @@ class TextClassification(Task):
             if matches:
                 answer_label = class_mapping[matches[-1]]
             else:
-                # TODO in this case we could try other stuff, like checking if a class label is somewhere in the response?
-                logger.warning(f"Invalid answer: {response}")
-                return "failed", usage
+                # look for a label in the response, if not found, return failed
+                matches = re.findall(
+                    # regex that matches class labels anywhere in the response
+                    rf"({'|'.join(class_mapping.keys())})",
+                    response,
+                    flags=re.IGNORECASE,
+                )
+                if matches:
+                    answer_label = class_mapping[matches[-1]]
+                else:
+                    logger.warning(f"Invalid answer: {response}")
+                    return "failed", usage
 
         classification_result = "incorrect" if answer_label != gold_label else "correct"
         return classification_result, usage
@@ -77,8 +88,12 @@ class TextClassification(Task):
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         pass
 
-    def _get_prompt_output_for_datum(self, datum: DatasetDatum) -> str:
-        id_to_label = {v: k for k, v in self._get_label_mapping().items()}
+    @lru_cache
+    def _get_inverse_label_mapping(self):
+        return {v: k for k, v in self._get_label_mapping().items()}
+
+    def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str:
+        id_to_label = self._get_inverse_label_mapping()
         return id_to_label[self._get_gold_label_for_datum(datum)]
 
     def _aggregate_result(self, results: list[str]) -> float:

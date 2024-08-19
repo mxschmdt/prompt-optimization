@@ -1,6 +1,4 @@
-import json
-from functools import lru_cache
-from pathlib import Path
+from functools import cache
 from typing import Mapping
 
 from datasets import load_dataset
@@ -39,7 +37,8 @@ class Subj(BasePromptsFromJsonMixin, TextClassification):
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
         return datum["label"]
 
-    @lru_cache
-    def _get_label_mapping(self) -> Mapping:
+    @staticmethod
+    @cache
+    def _get_label_mapping() -> Mapping:
         classes = ["subjective", "objective"]
         return dict(zip(classes, range(len(classes))))

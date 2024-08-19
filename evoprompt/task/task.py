@@ -3,7 +3,7 @@ from abc import ABCMeta, abstractmethod
 from collections import deque
 from dataclasses import KW_ONLY, dataclass
 from statistics import mean
-from typing import Any, Iterable, Literal
+from typing import Iterable, Literal
 
 from datasets import Dataset, load_dataset
 from llama_cpp import LlamaGrammar
@@ -334,7 +334,7 @@ class Task(metaclass=ABCMeta):
     @abstractmethod
     def _get_demonstration_sample_ids(
         self, dataset: Dataset, n_evaluation_demo: int
-    ) -> list[Any]:
+    ) -> Iterable[int]:
         pass
 
     def predict(self, prompt: str, datum: DatasetDatum) -> tuple[str, ModelUsage]:
@@ -342,6 +342,7 @@ class Task(metaclass=ABCMeta):
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
         response, _, usage = self.model(
             system_message=SYSTEM_MESSAGE,
+            # TODO Allow to modify prompt construction in subclasses
             prompt=prompt,
             prompt_suffix="\n" + self._get_prompt_text_for_datum(datum),
             prompt_appendix="\nResponse: ",
@@ -375,7 +376,7 @@ class Task(metaclass=ABCMeta):
 
     @abstractmethod
     # This method is needed for the demonstration examples.
-    def _get_prompt_output_for_datum(self, datum: DatasetDatum) -> str:
+    def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str:
         pass
 
     @abstractmethod
@@ -399,7 +400,7 @@ class Task(metaclass=ABCMeta):
         # augment prompt with demonstration samples
         prompt += "".join(
             [
-                f"\n{self._get_prompt_text_for_datum(datum)}\nResponse: {self._get_prompt_output_for_datum(datum)}"
+                f"\n{self._get_prompt_text_for_datum(datum)}\nResponse: {self._get_gold_label_generation_for_datum(datum)}"
                 for datum in self.demonstration_samples
             ]
         )
