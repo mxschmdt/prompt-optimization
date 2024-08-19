@@ -50,7 +50,6 @@ class LLMModel(ABC):
 
             @cache.memoize(typed=True, ignore=["func"])
             def _call_function(func, *args, **kwargs):
-                # `cache_key` is added to the cache key (e.g., to distinguish between different models), but it is not used in the function
                 return func(*args, **kwargs)
 
             self._call_model_cached = _call_function
