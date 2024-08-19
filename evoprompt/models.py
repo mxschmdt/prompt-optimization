@@ -337,12 +337,9 @@ class OpenAI(LLMModel):
         messages: list[dict[str, str]],
         history: list[dict[str, str]] | None = None,
     ):
-        return {
-            "prompt": prompt,
-            "system_message": system_message,
-            "messages": messages,
-            "history": history,
-        }, messages
+        if system_message is not None:
+            prompt = system_message + prompt
+        return {"prompt": prompt}, messages
 
     @classmethod
     def register_arguments(cls, parser: ArgumentParser):
@@ -366,6 +363,24 @@ class OpenAiChat(OpenAI):
         response_text = response.choices[0].message.content
         usage = ModelUsage(**response.usage.__dict__)
         return response_text, usage
+
+    def build_model_input(
+        self,
+        prompt: str,
+        system_message: str | None,
+        messages: list[dict[str, str]],
+        history: list[dict[str, str]] | None = None,
+    ):
+
+        # a history is prepended to the messages, and we assume that it also includes a system message, i.e., we never add a system message in this case
+        # TODO is it better to check for a system message in the history?
+        if history is not None:
+            messages = history + messages
+            [messages.insert(index, entry) for index, entry in enumerate(history)]
+        elif system_message:
+            messages = [self._get_system_message(system_message)] + messages
+
+        return {"messages": messages}, messages
 
 
 argument_group = argument_parser.add_argument_group("Model arguments")
