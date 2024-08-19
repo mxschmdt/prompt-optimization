@@ -78,11 +78,13 @@ class PromptOptimization:
         task: Task,
         evolution_model: LLMModel,
         evaluation_model: LLMModel,
+        judge_model: LLMModel,
         run_options: dict[str, Any] = {},
     ) -> None:
         self.task = task
         self.evolution_model = evolution_model
         self.evaluation_model = evaluation_model
+        self.judge_model = judge_model
         self.run_options = run_options
 
     def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
@@ -244,6 +246,25 @@ class PromptOptimization:
                 indent=4,
                 cls=OptTypeEncoder,
             )
+
+    def judge_step(
+        self, instruction: str, response: str, history: list[dict[str, str]]
+    ):
+        print("\n" * 20)
+        print(
+            "Instruction:", instruction, "\nResponse:", response, "\nHistory:", history
+        )
+
+        # TODO: judge the actual response
+        judge_happy = False
+
+        logger.info(
+            f"{self.judge_model.__class__.__name__} judged the response as {'good' if judge_happy else 'bad'}"
+        )
+        if judge_happy:
+            return True
+
+        logger.info(f"Prompt judged as bad. Letting User change the prompt.")
 
 
 def load_snapshot(path: Path):

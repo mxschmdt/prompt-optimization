@@ -1,9 +1,8 @@
 import logging
-from abc import ABCMeta, abstractmethod
 import re
+from abc import ABCMeta, abstractmethod
 from typing import Any
 
-from evoprompt.utils import get_rng
 from tqdm import trange
 
 from evoprompt.cli import argument_parser
@@ -12,7 +11,7 @@ from evoprompt.opt_types import ModelUsage, Prompt
 from evoprompt.optimization import PromptOptimization
 from evoprompt.task import Task
 from evoprompt.template_de import get_de_prompt_template
-from evoprompt.utils import get_all_subclasses, log_calls
+from evoprompt.utils import get_all_subclasses, get_rng, log_calls
 
 logger = logging.getLogger(__name__)
 
@@ -47,12 +46,14 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         task: Task,
         evolution_model: LLMModel,
         evaluation_model: LLMModel,
+        judge_model: LLMModel,
         run_options: dict[str, Any] = {},
     ) -> None:
         super().__init__(
             task=task,
             evolution_model=evolution_model,
             evaluation_model=evaluation_model,
+            judge_model=judge_model,
             run_options=run_options,
         )
         self.use_evolution_demo = run_options.get("use_evolution_demo", False)
@@ -180,9 +181,10 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         # Based on this two-step process, we design instructions, guiding LLMs to
         # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
 
-        evolved_prompt, _, usage = self.evolution_model.create_completion(
+        filled_prompt = GA_PROMPT.format(prompt1=prompt_1, prompt2=prompt_2)
+        evolved_prompt, messages, usage = self.evolution_model.create_completion(
             system_message=SYSTEM_MESSAGE,
-            prompt=GA_PROMPT.format(prompt1=prompt_1, prompt2=prompt_2),
+            prompt=filled_prompt,
         )
         if "<prompt>" in evolved_prompt:
             evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
@@ -193,6 +195,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             prompt_2,
             evolved_prompt,
         )
+        self.judge_step(filled_prompt, evolved_prompt, messages)
 
         return evolved_prompt, usage
 
@@ -240,14 +243,17 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompts_current_evolution, key=lambda prompt: prompt.score
         )
 
-        evolved_prompt, _, usage = self.evolution_model.create_completion(
+        filled_prompt = get_de_prompt_template(
+            self.use_evolution_demo, self.task
+        ).format(
+            prompt1=prompt_1,
+            prompt2=prompt_2,
+            prompt3=best_prompt_current_evolution,
+            basic_prompt=prompts_current_evolution[current_iteration],
+        )
+        evolved_prompt, messages, usage = self.evolution_model.create_completion(
             system_message=SYSTEM_MESSAGE,
-            prompt=get_de_prompt_template(self.use_evolution_demo, self.task).format(
-                prompt1=prompt_1,
-                prompt2=prompt_2,
-                prompt3=best_prompt_current_evolution,
-                basic_prompt=prompts_current_evolution[current_iteration],
-            ),
+            prompt=filled_prompt,
         )
         matches = re.findall(
             # regex that matches any characters between last pair of <prompt></prompt>, also if </prompt> is missing
@@ -274,6 +280,8 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompts_current_evolution[current_iteration],
             evolved_prompt,
         )
+
+        self.judge_step(filled_prompt, evolved_prompt, messages)
 
         return evolved_prompt, usage
 
@@ -314,15 +322,16 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         )
 
         messages = None
-        for idx, prompt_template in enumerate(DE_COT_PROMPTS):
+        for idx, prompt in enumerate(DE_COT_PROMPTS):
+            filled_prompt = prompt.format(
+                prompt1=prompt_1,
+                prompt2=prompt_2,
+                prompt3=best_prompt_current_evolution,
+                basic_prompt=prompts_current_evolution[current_iteration],
+            )
             response, messages, usage = self.evolution_model.create_completion(
                 system_message=SYSTEM_MESSAGE,
-                prompt=prompt_template.format(
-                    prompt1=prompt_1,
-                    prompt2=prompt_2,
-                    prompt3=best_prompt_current_evolution,
-                    basic_prompt=prompts_current_evolution[current_iteration],
-                ),
+                prompt=filled_prompt,
                 history=messages,
                 stop="</prompt>" if idx == len(DE_COT_PROMPTS) - 1 else None,
             )
@@ -332,6 +341,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 messages,
                 response,
             )
+            self.judge_step(filled_prompt, response, history=messages)
             # input(messages)
             # input(response)
 

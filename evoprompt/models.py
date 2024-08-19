@@ -66,7 +66,21 @@ class LLMModel(ABC):
         stop: str = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
-    ) -> tuple[str, ModelUsage]: ...
+    ) -> tuple[str, list[dict[str, str]], ModelUsage]:
+        # create prompt
+        prompt = prompt_prefix + prompt + prompt_suffix + prompt_appendix
+        messages = [self._get_user_message(prompt)]
+        model_input = self.build_model_input(prompt, system_message, messages, history)
+
+        reponse, usage = self._create_completion(
+            **model_input,
+            stop=stop,
+            use_cache=use_cache,
+            **kwargs,
+        )
+
+        messages.append(self._get_assistant_message(reponse))
+        return reponse, messages, usage
 
     def _get_user_message(self, content: str):
         return {
@@ -342,10 +356,15 @@ class OpenAiChat(ChatModel, LLMModel):
 argument_group = argument_parser.add_argument_group("Model arguments")
 argument_group.add_argument(
     "--evolution-engine",
-    "-e",
     type=str,
     choices=LLMModel.models.keys(),
     default="llama",
+)
+argument_group.add_argument(
+    "--judge-engine",
+    type=str,
+    default=None,
+    choices=LLMModel.models.keys(),
 )
 argument_group.add_argument(
     "--disable-cache",
