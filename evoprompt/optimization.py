@@ -5,6 +5,9 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Optional
 
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.widgets import Footer, TextArea
 from tqdm import tqdm, trange
 
 from evoprompt.models import LLMModel
@@ -16,6 +19,20 @@ logger = logging.getLogger(__name__)
 
 
 PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>."""
+
+
+class EditText(App):
+    BINDINGS = [
+        Binding(key="q", action="quit", description="Quit the app"),
+    ]
+
+    def __init__(self, text):
+        self.text = text + "asdasdasd"
+        super().__init__()
+
+    def compose(self) -> ComposeResult:
+        self.text_area = TextArea.code_editor(self.text)
+        yield Footer(self.text_area)
 
 
 @log_calls("Paraphrasing prompts")
@@ -265,6 +282,11 @@ class PromptOptimization:
             return True
 
         logger.info(f"Prompt judged as bad. Letting User change the prompt.")
+
+        editor = EditText(response)
+        editor.run()
+        response = editor.text_area.text
+        print(response)
 
 
 def load_snapshot(path: Path):

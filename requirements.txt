@@ -10,3 +10,4 @@ py7zr
 rouge-score
 sacrebleu
 sacremoses
+textual
