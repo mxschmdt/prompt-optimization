@@ -88,6 +88,7 @@ class LLMModel(ABC):
             **model_input,
             stop=stop,
             use_cache=use_cache,
+            max_tokens=self.options.max_tokens,
             **kwargs,
         )
 
