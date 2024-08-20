@@ -65,7 +65,7 @@ RUNS_DIR = current_directory.parent / "runs"
 RUNS_DIR.mkdir(exist_ok=True)
 
 
-def initialize_run_directory(model: Callable):
+def initialize_run_directory(model):
     global file_handler
 
     # get package logger

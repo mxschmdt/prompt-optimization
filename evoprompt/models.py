@@ -63,24 +63,11 @@ class LLMModel(ABC):
         prompt: str,
         *,
         use_cache: bool = False,
-        stop: str = None,
+        stop: str | None = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
-    ) -> tuple[str, list[dict[str, str]], ModelUsage]:
-        # create prompt
-        prompt = prompt_prefix + prompt + prompt_suffix + prompt_appendix
-        messages = [self._get_user_message(prompt)]
-        model_input = self.build_model_input(prompt, system_message, messages, history)
-
-        reponse, usage = self._create_completion(
-            **model_input,
-            stop=stop,
-            use_cache=use_cache,
-            **kwargs,
-        )
-
-        messages.append(self._get_assistant_message(reponse))
-        return reponse, messages, usage
+    ) -> tuple[str, ChatMessages, ModelUsage]:
+        pass
 
     def _get_user_message(self, content: str):
         return {
@@ -193,7 +180,7 @@ class Llama(LLMModel):
         prompt: str,
         *,
         use_cache: bool = False,
-        stop: str = None,
+        stop: str | None = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
     ) -> tuple[str, ModelUsage]:
@@ -274,22 +261,22 @@ class ChatModel:
         prompt: str,
         *,
         use_cache: bool = False,
-        stop: str = None,
+        stop: str | None = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
     ) -> tuple[str, ModelUsage]:
         # a history is prepended to the messages, and we assume that it also includes a system message, i.e., we never add a system message in this case
         # TODO is it better to check for a system message in the history?
-        if history is None and system_message:
-            messages = [self._get_system_message(system_message)]
-        elif history is not None:
-            messages = history
-        else:
-            messages = []
-        messages += [self._get_user_message(prompt)]
+        messages = [self._get_user_message(prompt)]
+
+        if history is None:
+            if system_message:
+                history = [self._get_system_message(system_message)]
+            else:
+                history = []
 
         reponse, usage = self._create_completion(
-            messages=messages,
+            messages=history + messages,
             stop=stop,
             use_cache=use_cache,
             max_tokens=self.options.max_tokens,
@@ -297,7 +284,7 @@ class ChatModel:
         )
 
         messages.append(self._get_assistant_message(reponse))
-        return reponse, messages, usage
+        return reponse, history + messages, usage
 
 
 class LlamaChat(ChatModel, Llama):

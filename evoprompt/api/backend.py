@@ -74,7 +74,6 @@ class MultiProcessOptimizer:
         self.model_exec = None
 
     def _setup_models(self) -> None:
-        print("setup models")
         if self._evolution_model is not None:
             raise Exception("Evolution model has already been initialized.")
 
