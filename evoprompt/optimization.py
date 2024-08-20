@@ -24,7 +24,7 @@ PromptSource = Literal["baseprompt", "paraphrase", "evolution", "corrected"]
 class Judgement(NamedTuple):
     original_response: str
     corrected_response: str
-    happy: bool
+    happy: bool | None
 
 
 class PromptMeta(TypedDict):
@@ -122,7 +122,7 @@ class PromptOptimization:
         task: Task,
         evolution_model: LLMModel,
         evaluation_model: LLMModel,
-        judge_model: LLMModel,
+        judge_model: LLMModel | None,
         run_options: dict[str, Any] = {},
     ) -> None:
         self.task = task
@@ -278,6 +278,9 @@ class PromptOptimization:
     def judge_and_correct_step(
         self, instruction: str, response: str, history: ChatMessages
     ) -> Judgement:
+        if self.judge_model is None:
+            return Judgement(response, response, happy=None)
+
         # TODO: judge the actual response
         judge_happy = False
 

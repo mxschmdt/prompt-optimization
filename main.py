@@ -69,13 +69,10 @@ if __name__ == "__main__":
         case "openai":
             logger.info(f"Using {options.openai_model} as the evolution engine")
 
-    judge_model: LLMModel
+    judge_model: LLMModel | None
     if options.judge_engine is not None:
         judge_model = LLMModel.get_model(options.judge_engine, options=options)
         logger.info(f"Using {options.judge_engine} as the judge engine")
-    else:
-        judge_model = evolution_model
-        logger.info("Using the same model for judging as for evolution")
 
     # set up evaluation model
     # NOTE currenty we always stick to Llama as evaluation engine
