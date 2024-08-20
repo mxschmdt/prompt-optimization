@@ -1,53 +1,25 @@
-import json
 import logging
-from abc import abstractmethod
-from functools import lru_cache
-from pathlib import Path
-from typing import Mapping
 
 from evaluate import load as load_metric
-from llama_cpp import LlamaGrammar
 
 from evoprompt.helpers.prompts import BasePromptsFromJsonMixin
-from evoprompt.models import LLMModel
-from evoprompt.task import Task
+from evoprompt.task import TextGeneration
 from evoprompt.task.task import DatasetDatum
 
 logger = logging.getLogger(__name__)
 
 
-class Summarization(Task):
+class Summarization(TextGeneration):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
 
         self.metric = load_metric("evaluate-metric/rouge")
 
-    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
+    def compute_metric(self, datum: DatasetDatum, prediction: str) -> float:
         gold_label = self._get_gold_label_for_datum(datum)
-        response, usage = self.predict(prompt=prompt, datum=datum)
-        response = response.lower()
-
-        scores = self.metric.compute(predictions=[response], references=[gold_label])
-
-        return scores["rougeL"], usage
-
-    @lru_cache
-    def _get_grammar(self, datum: DatasetDatum, verbose: bool = False):
-        return None
-
-    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
-        return "\nInput: " + '"' + self._get_text_for_datum(datum) + '"'
-
-    @abstractmethod
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
-        pass
-
-    @abstractmethod
-    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
-        pass
-
-    def _aggregate_result(self, results: list[str]) -> float:
-        return sum(results) / len(results)
+        return self.metric.compute(predictions=[prediction], references=[gold_label])[
+            "rougeL"
+        ]
 
     @property
     def metric_name(self):
