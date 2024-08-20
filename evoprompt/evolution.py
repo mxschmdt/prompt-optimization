@@ -180,7 +180,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         # Based on this two-step process, we design instructions, guiding LLMs to
         # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
 
-        evolved_prompt, _, usage = self.evolution_model(
+        evolved_prompt, _, usage = self.evolution_model.create_completion(
             system_message=SYSTEM_MESSAGE,
             prompt=GA_PROMPT.format(prompt1=prompt_1, prompt2=prompt_2),
         )
@@ -240,7 +240,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompts_current_evolution, key=lambda prompt: prompt.score
         )
 
-        evolved_prompt, _, usage = self.evolution_model(
+        evolved_prompt, _, usage = self.evolution_model.create_completion(
             system_message=SYSTEM_MESSAGE,
             prompt=get_de_prompt_template(self.use_evolution_demo, self.task).format(
                 prompt1=prompt_1,
@@ -315,7 +315,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
 
         messages = None
         for idx, prompt in enumerate(DE_COT_PROMPTS):
-            response, messages, usage = self.evolution_model(
+            response, messages, usage = self.evolution_model.create_completion(
                 system_message=SYSTEM_MESSAGE,
                 prompt=prompt.format(
                     prompt1=prompt_1,
