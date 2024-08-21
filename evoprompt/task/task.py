@@ -3,7 +3,7 @@ from abc import ABCMeta, abstractmethod
 from collections import deque
 from dataclasses import KW_ONLY, dataclass
 from statistics import mean
-from typing import Iterable, Literal
+from typing import Any, Iterable, Literal
 
 from datasets import Dataset, load_dataset
 from llama_cpp import LlamaGrammar
@@ -344,10 +344,7 @@ class Task(metaclass=ABCMeta):
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
         response, _, usage = self.model.create_completion(
             system_message=SYSTEM_MESSAGE,
-            # TODO Allow to modify prompt construction in subclasses
             prompt=prompt,
-            prompt_suffix="\n" + self._get_prompt_text_for_datum(datum),
-            prompt_appendix="\nResponse: ",
             # grammar can be applied to constrain the model output
             grammar=self._get_grammar(datum) if self.use_grammar else None,
             # we use cached completions to speed up the process although we loose the non-deterministic behavior of LMs, but we're ok with a single result
@@ -360,19 +357,25 @@ class Task(metaclass=ABCMeta):
 
         return response, usage
 
+    def _build_prompt(self, prompt: str, datum: DatasetDatum) -> str:
+        prompt = f"{prompt}\n\n{self._get_prompt_text_for_datum(datum)}\n{self._get_generation_prefix()}"
+        return prompt
+
+    @abstractmethod
+    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str: ...
+
+    @abstractmethod
+    def _get_generation_prefix() -> str: ...
+
     @abstractmethod
     def _get_grammar(self, datum: DatasetDatum) -> LlamaGrammar:
         pass
 
     @abstractmethod
-    def _evaluate_sample(
-        self, prompt: str, datum: DatasetDatum
-    ) -> tuple[str, ModelUsage]:
-        pass
+    def _evaluate_sample(self, response: str, datum: DatasetDatum) -> Any: ...
 
     @abstractmethod
-    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
-        pass
+    def _parse_response(self, response: str) -> str: ...
 
     @abstractmethod
     def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
@@ -404,13 +407,20 @@ class Task(metaclass=ABCMeta):
         # augment prompt with demonstration samples
         prompt += "".join(
             [
-                f"\n{self._get_prompt_text_for_datum(datum)}\nResponse: {self._get_gold_label_generation_for_datum(datum)}"
+                f"\n\n{self._get_prompt_text_for_datum(datum)}\n{self._get_generation_prefix()}{self._get_gold_label_generation_for_datum(datum)}"
                 for datum in self.demonstration_samples
             ]
         )
 
         for datum in dataset_iterator:
-            result, usage = self._evaluate_sample(prompt, datum)
+            # build prompt for current sample
+            prompt_for_datum = self._build_prompt(prompt, datum)
+            # run prediction
+            response, usage = self.predict(prompt=prompt_for_datum, datum=datum)
+            # parse response
+            response = self._parse_response(response=response)
+            # evaluate response
+            result = self._evaluate_sample(response=response, datum=datum)
             results.append(result)
             current_metric = self._aggregate_result(results)
             dataset_iterator.set_postfix({self.metric_name: f"{current_metric:.2f}"})

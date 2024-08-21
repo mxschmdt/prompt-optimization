@@ -7,6 +7,7 @@ from typing import Any, Mapping
 from datasets import Dataset
 from llama_cpp import LlamaGrammar
 
+from evoprompt.opt_types import ModelUsage
 from evoprompt.task import Task
 from evoprompt.task.task import DatasetDatum
 
@@ -14,23 +15,20 @@ logger = logging.getLogger(__name__)
 
 
 class TextClassification(Task):
-    def _evaluate_sample(self, prompt: str, datum: DatasetDatum):
-        gold_label = self._get_gold_label_for_datum(datum)
+    def _parse_response(self, response: str):
         class_mapping = self._get_label_mapping()
-        response, usage = self.predict(prompt=prompt, datum=datum)
-        response = response.lower()
         if self.use_grammar:
             # model output is from label space
-            answer_label = class_mapping[response]
+            return response
         else:
             matches = re.findall(
-                # regex that matches class labels after "Response: "
-                rf"Response: ({'|'.join(class_mapping.keys())})",
+                # regex that matches class labels after the generation prefix
+                rf"{self._get_generation_prefix()}({'|'.join(class_mapping.keys())})",
                 response,
                 flags=re.IGNORECASE,
             )
             if matches:
-                answer_label = class_mapping[matches[-1]]
+                return matches[-1]
             else:
                 # look for a label in the response, if not found, return failed
                 matches = re.findall(
@@ -40,13 +38,22 @@ class TextClassification(Task):
                     flags=re.IGNORECASE,
                 )
                 if matches:
-                    answer_label = class_mapping[matches[-1]]
+                    return matches[-1]
                 else:
-                    logger.warning(f"Invalid answer: {response}")
-                    return "failed", usage
+                    return response
 
-        classification_result = "incorrect" if answer_label != gold_label else "correct"
-        return classification_result, usage
+    def _evaluate_sample(
+        self, response: str, datum: DatasetDatum
+    ) -> tuple[str, ModelUsage]:
+        gold_label = self._get_gold_label_for_datum(datum)
+        class_mapping = self._get_label_mapping()
+        response = response.lower()
+        if response not in class_mapping:
+            logger.warning(f"Invalid answer: {response}")
+            return "failed"
+        prediction = class_mapping[response]
+        classification_result = "incorrect" if prediction != gold_label else "correct"
+        return classification_result
 
     def _get_demonstration_sample_ids(
         self, dataset: Dataset, n_evaluation_demo: int
@@ -63,6 +70,13 @@ class TextClassification(Task):
             sample_ids += sample_ids_for_label
         return sample_ids
 
+    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
+        # NOTE it seems that quotes in the prompt make it worse
+        return f"{self._get_input_prefix()}{self._get_text_for_datum(datum)}"
+
+    @abstractmethod
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str: ...
+
     # NOTE cannot be cached since grammar is not picklable
     def _get_grammar(self, datum: DatasetDatum, verbose: bool = False):
         return LlamaGrammar.from_string(
@@ -72,16 +86,12 @@ class TextClassification(Task):
             verbose=verbose,
         )
 
-    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
-        # TODO do we need quotes?
-        return "\nInput: " + '"' + self._get_text_for_datum(datum) + '"'
+    @staticmethod
+    def _get_input_prefix():
+        return "Text: "
 
     @abstractmethod
     def _get_label_mapping(self) -> Mapping:
-        pass
-
-    @abstractmethod
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
         pass
 
     @abstractmethod
@@ -98,7 +108,7 @@ class TextClassification(Task):
 
     def _aggregate_result(self, results: list[str]) -> float:
         num_correct_results = sum(1 for result in results if result == "correct")
-        accuracy = num_correct_results / len(results)
+        accuracy = num_correct_results / len(results) * 100
         return accuracy
 
     @property

@@ -63,9 +63,6 @@ class LLMModel(ABC):
         prompt: str,
         *,
         use_cache: bool = False,
-        prompt_appendix: str = "",
-        prompt_prefix: str = "",
-        prompt_suffix: str = "",
         stop: str = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
@@ -182,15 +179,10 @@ class Llama(LLMModel):
         prompt: str,
         *,
         use_cache: bool = False,
-        prompt_appendix: str = "",
-        prompt_prefix: str = "",
-        prompt_suffix: str = "",
         stop: str = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
     ) -> tuple[str, ModelUsage]:
-        # create prompt
-        prompt = prompt_prefix + prompt + prompt_suffix + prompt_appendix
         messages = [self._get_user_message(prompt)]
         if system_message is not None:
             prompt = system_message + prompt
@@ -268,9 +260,6 @@ class ChatModel:
         prompt: str,
         *,
         use_cache: bool = False,
-        prompt_appendix: str = "",
-        prompt_prefix: str = "",
-        prompt_suffix: str = "",
         stop: str = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
@@ -283,9 +272,6 @@ class ChatModel:
             messages = history
         else:
             messages = []
-
-        # create prompt
-        prompt = prompt_prefix + prompt + prompt_suffix + prompt_appendix
         messages += [self._get_user_message(prompt)]
 
         reponse, usage = self._create_completion(

@@ -24,9 +24,10 @@ def paraphrase_prompts(
     prompt: str,
     n: int,
     unique_paraphrases: bool = False,
+    consider_for_unique_paraphrases: list[str] = [],
     max_tries: int = 10,
     return_only_unique_paraphrases: bool = False,
-) -> tuple[list, ModelUsage]:
+) -> tuple[list[str], ModelUsage]:
     total_usage = ModelUsage()
     paraphrases = []
     num_tries = 0
@@ -36,16 +37,14 @@ def paraphrase_prompts(
         num_tries += 1
         paraphrase, _, usage = model.create_completion(
             system_message=PARAPHRASE_PROMPT,
-            prompt=prompt,
-            prompt_prefix=' Instruction: "',
-            prompt_suffix='"',
+            prompt=f"Instruction: {prompt}",
         )
         total_usage += usage
         if "<prompt>" in paraphrase:
             paraphrase = paraphrase.split("<prompt>")[1].split("</prompt>")[0]
         if (
             not unique_paraphrases
-            or paraphrase not in paraphrases
+            or paraphrase not in (paraphrases + consider_for_unique_paraphrases)
             or max_tries - num_tries == n - len(paraphrases)
         ):
             # add paraphrase only if unique_paraphrases==True and (if not already present or if the attempts run out)
@@ -124,6 +123,7 @@ class PromptOptimization:
                 top_prompts[promptindex_to_paraphrase],
                 n=1,
                 unique_paraphrases=True,
+                consider_for_unique_paraphrases=initial_population,
             )
             self.total_evolution_usage += paraphrase_usage
             initial_population += paraphrases

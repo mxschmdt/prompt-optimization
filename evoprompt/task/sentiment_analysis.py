@@ -22,6 +22,10 @@ class SentimentAnalysis(TextClassification):
     def _get_label_mapping() -> Mapping:
         return {"negative": 0, "positive": 1}
 
+    @staticmethod
+    def _get_generation_prefix():
+        return "Sentiment: "
+
 
 class HfSST2(BasePromptsFromJsonMixin, SentimentAnalysis):
     shorthand = "sst2-hf"
