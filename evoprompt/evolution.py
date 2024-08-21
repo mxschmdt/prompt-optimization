@@ -314,10 +314,10 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         )
 
         messages = None
-        for idx, prompt in enumerate(DE_COT_PROMPTS):
+        for idx, prompt_template in enumerate(DE_COT_PROMPTS):
             response, messages, usage = self.evolution_model.create_completion(
                 system_message=SYSTEM_MESSAGE,
-                prompt=prompt.format(
+                prompt=prompt_template.format(
                     prompt1=prompt_1,
                     prompt2=prompt_2,
                     prompt3=best_prompt_current_evolution,

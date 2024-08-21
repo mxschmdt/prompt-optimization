@@ -275,14 +275,18 @@ class ChatModel:
         history: ChatMessages | None = None,
         **kwargs: Any,
     ) -> tuple[str, ModelUsage]:
-        # create prompt
-        prompt = prompt_prefix + prompt + prompt_suffix + prompt_appendix
-        messages = [self._get_user_message(prompt)]
-
         # a history is prepended to the messages, and we assume that it also includes a system message, i.e., we never add a system message in this case
         # TODO is it better to check for a system message in the history?
         if history is None and system_message:
-            history = [self._get_system_message(system_message)]
+            messages = [self._get_system_message(system_message)]
+        elif history is not None:
+            messages = history
+        else:
+            messages = []
+
+        # create prompt
+        prompt = prompt_prefix + prompt + prompt_suffix + prompt_appendix
+        messages += [self._get_user_message(prompt)]
 
         reponse, usage = self._create_completion(
             messages=messages,
@@ -293,7 +297,7 @@ class ChatModel:
         )
 
         messages.append(self._get_assistant_message(reponse))
-        return reponse, history + messages, usage
+        return reponse, messages, usage
 
 
 class LlamaChat(ChatModel, Llama):
