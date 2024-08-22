@@ -98,7 +98,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             self.population_size = 3
             num_iterations = 2
 
-        self.init_run(self.population_size, num_iterations)
+        self.init_run(self.population_size, num_iterations, debug=debug)
 
         # Algorithm 1 Discrete prompt optimization: EVOPROMPT
 
