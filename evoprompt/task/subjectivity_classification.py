@@ -10,7 +10,10 @@ from evoprompt.task.task import DatasetDatum
 
 class Subj(BasePromptsFromJsonMixin, TextClassification):
     shorthand = "subj"
-    base_prompts_file = "evoprompt/initial_prompts/subj/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/subj/prompts.json",
+        "evoprompt/initial_prompts/subj/prompts_auto.json",
+    ]
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None

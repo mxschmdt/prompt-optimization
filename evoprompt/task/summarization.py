@@ -35,7 +35,10 @@ class Summarization(TextGeneration):
 
 class SAMSum(BasePromptsFromJsonMixin, Summarization):
     shorthand = "sams"
-    base_prompts_file = "evoprompt/initial_prompts/sam/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/sam/prompts.json",
+        "evoprompt/initial_prompts/sam/prompts_auto.json",
+    ]
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(

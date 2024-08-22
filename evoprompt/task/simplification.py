@@ -34,7 +34,10 @@ class Simplification(TextGeneration):
 
 class ASSET(BasePromptsFromJsonMixin, Simplification):
     shorthand = "asset"
-    base_prompts_file = "evoprompt/initial_prompts/asset/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/asset/prompts.json",
+        "evoprompt/initial_prompts/asset/prompts_auto.json",
+    ]
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(

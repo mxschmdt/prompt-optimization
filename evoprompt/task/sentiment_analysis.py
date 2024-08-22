@@ -29,7 +29,10 @@ class SentimentAnalysis(TextClassification):
 
 class HfSST2(BasePromptsFromJsonMixin, SentimentAnalysis):
     shorthand = "sst2-hf"
-    base_prompts_file = "evoprompt/initial_prompts/sst-2/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/sst-2/prompts.json",
+        "evoprompt/initial_prompts/sst-2/prompts_auto.json",
+    ]
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
@@ -48,7 +51,10 @@ class HfSST2(BasePromptsFromJsonMixin, SentimentAnalysis):
 
 class SST2(BasePromptsFromJsonMixin, SentimentAnalysis):
     shorthand = "sst2"
-    base_prompts_file = "evoprompt/initial_prompts/sst-2/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/sst-2/prompts.json",
+        "evoprompt/initial_prompts/sst-2/prompts_auto.json",
+    ]
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
@@ -85,7 +91,10 @@ class SST2(BasePromptsFromJsonMixin, SentimentAnalysis):
 
 class SST5(BasePromptsFromJsonMixin, SentimentAnalysis):
     shorthand = "sst5"
-    base_prompts_file = "evoprompt/initial_prompts/sst-5/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/sst-5/prompts.json",
+        "evoprompt/initial_prompts/sst-5/prompts_auto.json",
+    ]
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
@@ -120,7 +129,10 @@ class SST5(BasePromptsFromJsonMixin, SentimentAnalysis):
 
 class HfMovieReviews(BasePromptsFromJsonMixin, SentimentAnalysis):
     shorthand = "mr-hf"
-    base_prompts_file = "evoprompt/initial_prompts/mr/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/mr/prompts.json",
+        "evoprompt/initial_prompts/mr/prompts_auto.json",
+    ]
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
@@ -143,7 +155,10 @@ class HfMovieReviews(BasePromptsFromJsonMixin, SentimentAnalysis):
 
 class MovieReviews(BasePromptsFromJsonMixin, SentimentAnalysis):
     shorthand = "mr"
-    base_prompts_file = "evoprompt/initial_prompts/mr/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/mr/prompts.json",
+        "evoprompt/initial_prompts/mr/prompts_auto.json",
+    ]
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
@@ -172,7 +187,10 @@ class MovieReviews(BasePromptsFromJsonMixin, SentimentAnalysis):
 
 class CustomerReviews(BasePromptsFromJsonMixin, SentimentAnalysis):
     shorthand = "cr"
-    base_prompts_file = "evoprompt/initial_prompts/cr/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/cr/prompts.json",
+        "evoprompt/initial_prompts/cr/prompts_auto.json",
+    ]
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
