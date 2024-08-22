@@ -23,6 +23,10 @@ class Simplification(TextGeneration):
             references=[gold_label],
         )["sari"]
 
+    @staticmethod
+    def _get_generation_prefix():
+        return "Simplification: "
+
     @property
     def metric_name(self):
         return "sari"

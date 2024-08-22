@@ -8,7 +8,13 @@ from evoprompt.task import TextClassification
 from evoprompt.task.task import DatasetDatum
 
 
-class AGNews(BasePromptsFromJsonMixin, TextClassification):
+class TopicClassification(TextClassification):
+    @staticmethod
+    def _get_generation_prefix():
+        return "Topic: "
+
+
+class AGNews(BasePromptsFromJsonMixin, TopicClassification):
     shorthand = "agn"
     base_prompts_file = "evoprompt/initial_prompts/agnews/prompts.json"
 
@@ -35,7 +41,7 @@ class AGNews(BasePromptsFromJsonMixin, TextClassification):
         return dict(zip(classes, range(len(classes))))
 
 
-class TREC(BasePromptsFromJsonMixin, TextClassification):
+class TREC(BasePromptsFromJsonMixin, TopicClassification):
     shorthand = "trec"
     base_prompts_file = "evoprompt/initial_prompts/trec/prompts.json"
 

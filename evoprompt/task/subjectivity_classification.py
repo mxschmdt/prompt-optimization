@@ -38,6 +38,10 @@ class Subj(BasePromptsFromJsonMixin, TextClassification):
         return datum["label"]
 
     @staticmethod
+    def _get_generation_prefix():
+        return "Subjectivity: "
+
+    @staticmethod
     @cache
     def _get_label_mapping() -> Mapping:
         classes = ["subjective", "objective"]

@@ -17,9 +17,16 @@ class Summarization(TextGeneration):
 
     def compute_metric(self, datum: DatasetDatum, prediction: str) -> float:
         gold_label = self._get_gold_label_for_datum(datum)
-        return self.metric.compute(predictions=[prediction], references=[gold_label])[
-            "rougeL"
-        ]
+        return (
+            self.metric.compute(predictions=[prediction], references=[gold_label])[
+                "rougeL"
+            ]
+            * 100
+        )
+
+    @staticmethod
+    def _get_generation_prefix():
+        return "Summary: "
 
     @property
     def metric_name(self):
