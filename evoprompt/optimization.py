@@ -1,13 +1,14 @@
 import json
 import logging
-from abc import abstractmethod
-from itertools import zip_longest
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, NamedTuple, Optional, TypedDict
 
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.widgets import Collapsible, Footer, Label, TextArea
 from tqdm import tqdm, trange
 
-from evoprompt.models import LLMModel
+from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import ModelUsage, OptTypeEncoder, Prompt
 from evoprompt.task import Task
 from evoprompt.utils import initialize_run_directory, log_calls
@@ -16,6 +17,49 @@ logger = logging.getLogger(__name__)
 
 
 PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>."""
+
+PromptSource = Literal["baseprompt", "paraphrase", "evolution", "corrected"]
+
+
+class Judgement(NamedTuple):
+    original_response: str
+    corrected_response: str
+    happy: bool | None
+
+
+class PromptMeta(TypedDict):
+    gen: int
+    source: PromptSource
+    judgements: list[Judgement]
+
+
+class ResponseEditor(App):
+    BINDINGS = [
+        Binding(
+            key="ctrl+q", action="quit", description="Finish Editing & Save Prompt"
+        ),
+    ]
+
+    def __init__(self, instruction: str, original_response: str, history: ChatMessages):
+        self.instruction = instruction
+        self.response = original_response
+        self.history = history
+        super().__init__()
+
+    def compose(self) -> ComposeResult:
+        self.text_area = TextArea.code_editor(self.response)
+        for idx, message in enumerate(self.history[:-1]):
+            yield Collapsible(
+                Label(message["content"]),
+                title=message["role"],
+                collapsed=idx != len(self.history) - 2,
+            )
+        yield self.text_area
+        yield Footer()
+
+    @property
+    def modified_response(self):
+        return self.text_area.text
 
 
 @log_calls("Paraphrasing prompts")
@@ -78,11 +122,13 @@ class PromptOptimization:
         task: Task,
         evolution_model: LLMModel,
         evaluation_model: LLMModel,
+        judge_model: LLMModel | None,
         run_options: dict[str, Any] = {},
     ) -> None:
         self.task = task
         self.evolution_model = evolution_model
         self.evaluation_model = evaluation_model
+        self.judge_model = judge_model
         self.run_options = run_options
 
     def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
@@ -114,6 +160,7 @@ class PromptOptimization:
             prompt for _, prompt in sorted_results[: num_initial_prompts // 2]
         ]
         initial_population = top_prompts.copy()
+        prompt_sources = ["baseprompt" for _ in initial_population]
 
         # fill up the rest with paraphrases of the top prompts
         promptindex_to_paraphrase = 0
@@ -127,6 +174,7 @@ class PromptOptimization:
             )
             self.total_evolution_usage += paraphrase_usage
             initial_population += paraphrases
+            prompt_sources.append("paraphrase")
             logger.info(
                 "Paraphrased prompt '%s': %s.",
                 top_prompts[promptindex_to_paraphrase]
@@ -137,13 +185,10 @@ class PromptOptimization:
             promptindex_to_paraphrase += 1
             promptindex_to_paraphrase %= len(top_prompts)
 
-        return initial_population
+        return initial_population, prompt_sources
 
     def add_prompt(
-        self,
-        prompt: str,
-        parents: tuple[Prompt] | None = None,
-        meta: dict | None = None,
+        self, prompt: str, parents: tuple[Prompt] | None, meta: PromptMeta
     ) -> Prompt:
         score, usage, history = self.evaluate_prompt(prompt, parents)
         prompt_object = Prompt(
@@ -169,25 +214,11 @@ class PromptOptimization:
 
         return prompt_object
 
-    def add_prompts(
-        self,
-        prompts: list[str],
-        parents: list[tuple[Prompt]] = iter(()),
-        metas: list[dict] = iter(()),
-    ):
-        return [
-            self.add_prompt(prompt, _parents, meta)
-            for prompt, _parents, meta in zip_longest(prompts, parents, metas)
-        ]
-
     def get_prompt(self, prompt_id: str):
         return self.all_prompts[prompt_id]
 
     def get_prompts(self, prompt_ids: list[str]):
         return [self.get_prompt(p_id) for p_id in prompt_ids]
-
-    @abstractmethod
-    def save_snapshot(self): ...
 
     def init_run(self, num_initial_prompts: int, num_iterations: int):
         # family_tree contains the relation of prompts to its parents
@@ -205,16 +236,15 @@ class PromptOptimization:
         self.save_snapshot()
 
         # the initial prompts
-        initial_prompts = self.get_initial_prompts(num_initial_prompts)
-        initial_prompts = self.add_prompts(
-            initial_prompts, metas=[{"gen": 0} for _ in initial_prompts]
-        )
-        # - Initial prompts P0 = {p1, p2, . . . , pN }
-        self.P.append(initial_prompts)
-
-        # accumulate usage
-        for prompt in initial_prompts:
+        initial_prompts, prompt_sources = self.get_initial_prompts(num_initial_prompts)
+        self.P.append([])
+        for prompt, prompt_source in zip(initial_prompts, prompt_sources):
+            prompt = self.add_prompt(
+                prompt, parents=None, meta={"gen": 0, "source": prompt_source}
+            )
             self.total_evaluation_usage += prompt.usage
+            # - Initial prompts P0 = {p1, p2, . . . , pN }
+            self.P[0].append(prompt)
         self.save_snapshot()
 
     def save_snapshot(self):
@@ -244,6 +274,28 @@ class PromptOptimization:
                 indent=4,
                 cls=OptTypeEncoder,
             )
+
+    def judge_and_correct_step(
+        self, instruction: str, response: str, history: ChatMessages
+    ) -> Judgement:
+        if self.judge_model is None:
+            return Judgement(response, response, happy=None)
+
+        # TODO: judge the actual response
+        judge_happy = False
+
+        logger.info(
+            f"{self.judge_model.__class__.__name__} judged the response as {'good' if judge_happy else 'bad'}"
+        )
+        if judge_happy:
+            return Judgement(response, response, happy=True)
+
+        logger.info(f"Prompt judged as bad. Letting User change the prompt.")
+
+        editor = ResponseEditor(instruction, response, history)
+        editor.run()
+
+        return Judgement(response, editor.modified_response, happy=False)
 
 
 def load_snapshot(path: Path):

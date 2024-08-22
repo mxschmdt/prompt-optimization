@@ -1,18 +1,17 @@
 import logging
-from abc import ABCMeta, abstractmethod
 import re
+from abc import ABCMeta, abstractmethod
 from typing import Any
 
-from evoprompt.utils import get_rng
 from tqdm import trange
 
 from evoprompt.cli import argument_parser
 from evoprompt.models import LLMModel
 from evoprompt.opt_types import ModelUsage, Prompt
-from evoprompt.optimization import PromptOptimization
+from evoprompt.optimization import Judgement, PromptOptimization
 from evoprompt.task import Task
 from evoprompt.template_de import get_de_prompt_template
-from evoprompt.utils import get_all_subclasses, log_calls
+from evoprompt.utils import get_all_subclasses, get_rng, log_calls
 
 logger = logging.getLogger(__name__)
 
@@ -47,12 +46,14 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         task: Task,
         evolution_model: LLMModel,
         evaluation_model: LLMModel,
+        judge_model: LLMModel | None,
         run_options: dict[str, Any] = {},
     ) -> None:
         super().__init__(
             task=task,
             evolution_model=evolution_model,
             evaluation_model=evaluation_model,
+            judge_model=judge_model,
             run_options=run_options,
         )
         self.use_evolution_demo = run_options.get("use_evolution_demo", False)
@@ -84,7 +85,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         *,
         prompts_current_evolution: list[Prompt],
         current_iteration: int,
-    ):
+    ) -> tuple[str, list[Judgement], ModelUsage]:
         pass
 
     @abstractmethod
@@ -115,7 +116,11 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
                 # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
                 # p′i ←Evo(pr1,...,prk)
-                p_i, evolution_usage = self.evolve(
+                (
+                    p_i,
+                    judgements,
+                    evolution_usage,
+                ) = self.evolve(
                     pr1,
                     pr2,
                     prompts_current_evolution=prompts_current_evolution,
@@ -123,7 +128,14 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 )
                 self.total_evolution_usage += evolution_usage
 
-                evolved_prompt = self.add_prompt(p_i, (pr1, pr2), {"gen": t})
+                prompt_source = (
+                    "corrected" if not all(j.happy for j in judgements) else "generated"
+                )
+                evolved_prompt = self.add_prompt(
+                    p_i,
+                    parents=(pr1, pr2),
+                    meta={"gen": t, "source": prompt_source, "judgements": judgements},
+                )
                 self.total_evaluation_usage += evolved_prompt.usage
 
                 new_evolutions.append(evolved_prompt)
@@ -170,7 +182,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         prompt_1: str,
         prompt_2: str,
         **kwargs,
-    ) -> tuple[str, ModelUsage]:
+    ):
         # Following the evolutionary operators in GA, a new candidate prompt is generated through
         # a two-step process based on the selected two parents:
         # 1) The parent prompts undergo crossover, resulting in a new prompt that
@@ -180,10 +192,15 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         # Based on this two-step process, we design instructions, guiding LLMs to
         # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
 
-        evolved_prompt, _, usage = self.evolution_model.create_completion(
+        filled_prompt = GA_PROMPT.format(prompt1=prompt_1, prompt2=prompt_2)
+        evolved_prompt, messages, usage = self.evolution_model.create_completion(
             system_message=SYSTEM_MESSAGE,
-            prompt=GA_PROMPT.format(prompt1=prompt_1, prompt2=prompt_2),
+            prompt=filled_prompt,
         )
+
+        judgement = self.judge_and_correct_step(filled_prompt, evolved_prompt, messages)
+        evolved_prompt = judgement.corrected_response
+
         if "<prompt>" in evolved_prompt:
             evolved_prompt = evolved_prompt.split("<prompt>")[1].split("</prompt>")[0]
 
@@ -194,7 +211,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             evolved_prompt,
         )
 
-        return evolved_prompt, usage
+        return evolved_prompt, [judgement], usage
 
     @log_calls("Performing update for GA")
     def update(
@@ -240,15 +257,22 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompts_current_evolution, key=lambda prompt: prompt.score
         )
 
-        evolved_prompt, _, usage = self.evolution_model.create_completion(
-            system_message=SYSTEM_MESSAGE,
-            prompt=get_de_prompt_template(self.use_evolution_demo, self.task).format(
-                prompt1=prompt_1,
-                prompt2=prompt_2,
-                prompt3=best_prompt_current_evolution,
-                basic_prompt=prompts_current_evolution[current_iteration],
-            ),
+        filled_prompt = get_de_prompt_template(
+            self.use_evolution_demo, self.task
+        ).format(
+            prompt1=prompt_1,
+            prompt2=prompt_2,
+            prompt3=best_prompt_current_evolution,
+            basic_prompt=prompts_current_evolution[current_iteration],
         )
+        evolved_prompt, messages, usage = self.evolution_model.create_completion(
+            system_message=SYSTEM_MESSAGE,
+            prompt=filled_prompt,
+        )
+
+        judgement = self.judge_and_correct_step(filled_prompt, evolved_prompt, messages)
+        evolved_prompt = judgement.corrected_response
+
         matches = re.findall(
             # regex that matches any characters between last pair of <prompt></prompt>, also if </prompt> is missing
             r"<prompt>(?!.*<prompt>)(?:(.*)</prompt>|(.*))",
@@ -275,7 +299,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
             evolved_prompt,
         )
 
-        return evolved_prompt, usage
+        return evolved_prompt, [judgement], usage
 
     @log_calls("Performing update for DE")
     def update(
@@ -314,15 +338,19 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         )
 
         messages = None
-        for idx, prompt_template in enumerate(DE_COT_PROMPTS):
+        response: str = ""
+        judgements: list[Judgement] = []
+        usage: ModelUsage = ModelUsage()
+        for idx, prompt in enumerate(DE_COT_PROMPTS):
+            filled_prompt = prompt.format(
+                prompt1=prompt_1,
+                prompt2=prompt_2,
+                prompt3=best_prompt_current_evolution,
+                basic_prompt=prompts_current_evolution[current_iteration],
+            )
             response, messages, usage = self.evolution_model.create_completion(
                 system_message=SYSTEM_MESSAGE,
-                prompt=prompt_template.format(
-                    prompt1=prompt_1,
-                    prompt2=prompt_2,
-                    prompt3=best_prompt_current_evolution,
-                    basic_prompt=prompts_current_evolution[current_iteration],
-                ),
+                prompt=filled_prompt,
                 history=messages,
                 stop="</prompt>" if idx == len(DE_COT_PROMPTS) - 1 else None,
             )
@@ -332,8 +360,13 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 messages,
                 response,
             )
-            # input(messages)
-            # input(response)
+            judgement = self.judge_and_correct_step(
+                filled_prompt, response, history=messages
+            )
+            judgements.append(judgement)
+            # replace last message with corrected response
+            messages[-1]["content"] = judgement.corrected_response
+            response = judgement.corrected_response
 
         # at this point we should get a new prompt
         if "<prompt>" in response:
@@ -348,7 +381,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             response,
         )
 
-        return response, usage
+        return response, judgements, usage
 
 
 def get_all_subclasses(cls):

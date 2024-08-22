@@ -315,9 +315,11 @@ class Task(metaclass=ABCMeta):
     def load_test_set(self, test_dataset: str, test_split: str | None):
         return load_dataset(test_dataset, split=test_split)
 
-    def get_demonstration_samples(self, dataset: Dataset) -> list[DatasetDatum]:
+    def get_demonstration_samples(
+        self, dataset: Dataset
+    ) -> tuple[list[DatasetDatum], list[DatasetDatum]]:
         if self.n_evaluation_demo is None or self.n_evaluation_demo <= 0:
-            return []
+            return [], dataset
 
         # get demonstration samples from validation set
         samples_ids = self._get_demonstration_sample_ids(
