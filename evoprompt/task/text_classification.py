@@ -63,9 +63,17 @@ class TextClassification(Task):
             lambda _, idx: {"idx": idx}, with_indices=True
         ).shuffle(42)
         sample_ids = []
+
+        def check_sample_label(sample, label, gold_label_for_datum_fn):
+            return gold_label_for_datum_fn(sample) == label
+
         for label in self._get_label_mapping().values():
             sample_ids_for_label = dataset_with_row_indices.filter(
-                lambda sample: self._get_gold_label_for_datum(sample) == label
+                check_sample_label,
+                fn_kwargs={
+                    "label": label,
+                    "gold_label_for_datum_fn": self._get_gold_label_for_datum,
+                },
             )[:n_evaluation_demo]["idx"]
             sample_ids += sample_ids_for_label
         return sample_ids

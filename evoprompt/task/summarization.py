@@ -50,8 +50,10 @@ class SAMSum(BasePromptsFromJsonMixin, Summarization):
             **kwargs
         )
 
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+    @staticmethod
+    def _get_text_for_datum(datum: DatasetDatum) -> str:
         return datum["dialogue"]
 
-    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
+    @staticmethod
+    def _get_gold_label_for_datum(datum: DatasetDatum) -> str:
         return datum["summary"]

@@ -34,10 +34,12 @@ class Subj(BasePromptsFromJsonMixin, TextClassification):
             column_names=["label", "text"],
         )
 
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+    @staticmethod
+    def _get_text_for_datum(datum: DatasetDatum) -> str:
         return datum["text"]
 
-    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
+    @staticmethod
+    def _get_gold_label_for_datum(datum: DatasetDatum) -> str:
         return datum["label"]
 
     @staticmethod
