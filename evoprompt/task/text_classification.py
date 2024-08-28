@@ -49,7 +49,7 @@ class TextClassification(Task):
         class_mapping = self._get_label_mapping()
         response = response.lower()
         if response not in class_mapping:
-            logger.warning(f"Invalid answer: {response}")
+            logger.debug(f"Invalid answer: {response}")
             return "failed"
         prediction = class_mapping[response]
         classification_result = "incorrect" if prediction != gold_label else "correct"
