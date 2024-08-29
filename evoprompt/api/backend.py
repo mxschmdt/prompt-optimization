@@ -1,5 +1,4 @@
 import asyncio
-from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import ClassVar
@@ -8,7 +7,7 @@ from fastapi import FastAPI
 
 from evoprompt.api import config
 from evoprompt.cli import argument_parser
-from evoprompt.evolution import GeneticAlgorithm
+from evoprompt.evolution.evolution import GeneticAlgorithm
 from evoprompt.models import Llama, LLMModel
 from evoprompt.task.sentiment_analysis import SST2
 

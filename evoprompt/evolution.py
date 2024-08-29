@@ -6,11 +6,11 @@ from typing import Any
 from tqdm import trange
 
 from evoprompt.cli import argument_parser
+from evoprompt.evolution.template_de import get_de_prompt_template
 from evoprompt.models import LLMModel
 from evoprompt.opt_types import ModelUsage, Prompt
 from evoprompt.optimization import Judgement, PromptOptimization
 from evoprompt.task import Task
-from evoprompt.template_de import get_de_prompt_template
 from evoprompt.utils import get_all_subclasses, get_rng, log_calls
 
 logger = logging.getLogger(__name__)
