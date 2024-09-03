@@ -336,7 +336,9 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
     def get_prompt_template(self):
         if self.use_evolution_demo:
-            if isinstance(self.task, (TextClassification, Summarization)):
+            if isinstance(
+                self.task, (TextClassification, Summarization, QuestionAnswering)
+            ):
                 return get_demonstration_prompt_template(
                     DE_PROMPT, DE_DEMONSTRATION_DATA_SIM
                 )

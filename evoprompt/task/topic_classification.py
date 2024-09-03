@@ -16,7 +16,10 @@ class TopicClassification(TextClassification):
 
 class AGNews(BasePromptsFromJsonMixin, TopicClassification):
     shorthand = "agn"
-    base_prompts_file = "evoprompt/initial_prompts/agnews/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/agnews/prompts.json",
+        "evoprompt/initial_prompts/agnews/prompts_auto.json",
+    ]
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(
@@ -45,7 +48,10 @@ class AGNews(BasePromptsFromJsonMixin, TopicClassification):
 
 class TREC(BasePromptsFromJsonMixin, TopicClassification):
     shorthand = "trec"
-    base_prompts_file = "evoprompt/initial_prompts/trec/prompts.json"
+    base_prompts_files = [
+        "evoprompt/initial_prompts/trec/prompts.json",
+        "evoprompt/initial_prompts/trec/prompts_auto.json",
+    ]
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
