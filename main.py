@@ -3,6 +3,9 @@ import os
 from typing import Any
 
 from dotenv import load_dotenv
+import wandb
+import weave
+from weave.trace.settings import UserSettings
 
 from evoprompt.cli import argument_parser
 from evoprompt.evolution import get_optimizer_class
@@ -49,6 +52,11 @@ if __name__ == "__main__":
             "Judge engine cannot be 'llamachat' when evolution engine is 'llama'"
         )
 
+    # init weave tracing and do not print call link
+    weave_settings = UserSettings(disabled=False, print_call_link=False)
+    weave.init(project_name="evoprompt", settings=weave_settings)
+    wandb.init(project="evoprompt")
+
     # set up console logging and rnd
     setup_console_logger(verbosity_level=options.verbose)
     init_rng(options.seed)
@@ -94,7 +102,12 @@ if __name__ == "__main__":
     evaluation_model = LLMModel.get_model(name=evaluation_model_name, options=options)
     logger.info(f"Using {evaluation_model_name} as the evaluation engine")
 
-    task = get_task(options.task, evaluation_model, **options.__dict__)
+    task = get_task(
+        options.task,
+        evaluation_model,
+        **options.__dict__,
+        evolution_model=evolution_model,
+    )
     logger.info(f"Running with task {task.__class__.__name__}")
 
     logger.info("Using evolutionary algorithm '%s'", options.evolution_algorithm)

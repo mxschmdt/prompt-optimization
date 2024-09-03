@@ -8,6 +8,7 @@ from datasets import Dataset
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
 
+from evoprompt.helpers.prompts import BasePromptsFromGeneration
 from evoprompt.opt_types import ModelUsage
 from evoprompt.task.task import DatasetDatum, Task
 from evoprompt.utils import get_rng
@@ -163,16 +164,10 @@ class QuestionAnswering(Task):
     def metric_name(self):
         return "f1"
 
-    @property
-    def base_prompts(self):
-        # TODO find good base prompts
-        return [
-            """In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."""
-        ]
 
-
-class SQuAD(QuestionAnswering):
+class SQuAD(BasePromptsFromGeneration, QuestionAnswering):
     shorthand = "squad"
+    num_generated_base_prompts = 10
 
     def load_validation_set(
         self, validation_dataset: str | None, validation_split: str | None
@@ -196,3 +191,10 @@ class SQuAD(QuestionAnswering):
 
     def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str:
         return self._get_gold_label_for_datum(datum)["text"][0]
+
+    @property
+    def base_prompts(self):
+        generated_base_prompts = super().base_prompts
+        return [
+            "In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."
+        ] + generated_base_prompts
