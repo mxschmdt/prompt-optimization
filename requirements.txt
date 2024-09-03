@@ -12,3 +12,4 @@ sacrebleu
 sacremoses
 textual
 wandb
+weave
