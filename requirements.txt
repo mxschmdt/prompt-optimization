@@ -11,3 +11,4 @@ rouge-score
 sacrebleu
 sacremoses
 textual
+wandb
