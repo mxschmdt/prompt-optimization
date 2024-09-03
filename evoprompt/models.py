@@ -24,19 +24,33 @@ ChatMessages = list[dict[str, str]]
 
 
 class LLMModel(ABC):
-    models: ClassVar[dict[str, type["LLMModel"]]] = {}
+    registered_models: ClassVar[dict[str, type["LLMModel"]]] = {}
+    # keeps track of loaded models so that we can reuse them instead of reloading them
+    loaded_models: ClassVar[dict[type["LLMModel"], ("LLMModel", str)]] = {}
 
     def __init_subclass__(cls) -> None:
         if inspect.isabstract(cls):
             return
-        cls.models[cls.__name__.lower()] = cls
+        LLMModel.registered_models[cls.__name__.lower()] = cls
         cls.register_arguments(argument_parser)
 
     @classmethod
     def get_model(cls, name: str, options: Namespace, **kwargs):
-        if name not in cls.models:
+        if name not in LLMModel.registered_models:
             raise ValueError("Model %s does not exist", name)
-        return cls.models[name](options=options, **kwargs)
+
+        key = cls.get_options_kwargs_hash(options, kwargs)
+        # check if model is already loaded
+        if cls in LLMModel.loaded_models:
+            model, model_key = LLMModel.loaded_models[cls]
+            if model_key != key:
+                raise ValueError(
+                    f"Model {model} is already loaded with different arguments"
+                )
+        else:
+            model = LLMModel.registered_models[name](options=options, **kwargs)
+            LLMModel.loaded_models[cls] = (model, key)
+        return model
 
     def __init__(self, options: Namespace, **kwargs):
         self.usage = ModelUsage()
@@ -100,21 +114,21 @@ class LLMModel(ABC):
         else:
             return model_completion_fn(**kwargs)
 
+    @staticmethod
+    def get_options_kwargs_hash(options: Namespace, kwargs):
+        unique_options_key = json.dumps(
+            (vars(options), kwargs),
+            sort_keys=True,
+        )
+        return hashlib.sha1(unique_options_key.encode()).hexdigest()
+
     @property
     def model_cache_key(self):
-        unique_options_key = json.dumps(
-            vars(self.options),
-            sort_keys=True,
-        ) + json.dumps(
-            self.kwargs,
-            sort_keys=True,
-        )
-        cache_key = (
+        return (
             str(self.model_name).replace("/", "_")
             + "/"
-            + hashlib.sha1(unique_options_key.encode()).hexdigest()
+            + self.get_options_kwargs_hash(self.options, self.kwargs)
         )
-        return cache_key
 
     @classmethod
     @abstractmethod
@@ -344,14 +358,14 @@ argument_group = argument_parser.add_argument_group("Model arguments")
 argument_group.add_argument(
     "--evolution-engine",
     type=str,
-    choices=LLMModel.models.keys(),
+    choices=LLMModel.registered_models.keys(),
     default="llama",
 )
 argument_group.add_argument(
     "--judge-engine",
     type=str,
     default=None,
-    choices=LLMModel.models.keys(),
+    choices=LLMModel.registered_models.keys(),
 )
 argument_group.add_argument(
     "--disable-cache",

@@ -39,6 +39,16 @@ if __name__ == "__main__":
     )
     options = argument_parser.parse_args()
 
+    # we only allow to specify one llama model, so it does not make sense to have both llama and llamachat models loaded; evaluation engine always adapts to loaded models
+    if options.judge_engine == "llama" and options.evolution_engine == "llamachat":
+        raise ValueError(
+            "Judge engine cannot be 'llama' when evolution engine is 'llamachat'"
+        )
+    if options.judge_engine == "llamachat" and options.evolution_engine == "llama":
+        raise ValueError(
+            "Judge engine cannot be 'llamachat' when evolution engine is 'llama'"
+        )
+
     # set up console logging and rnd
     setup_console_logger(verbosity_level=options.verbose)
     init_rng(options.seed)
@@ -61,13 +71,11 @@ if __name__ == "__main__":
     if debug:
         logger.info("DEBUG mode: Do a quick run")
 
-    # # set up evolution model
+    # set up evolution model
     evolution_model = LLMModel.get_model(options.evolution_engine, options=options)
-    match options.evolution_engine:
-        case "llama":
-            logger.info("Using Llama as the evolution engine")
-        case "openai":
-            logger.info(f"Using {options.openai_model} as the evolution engine")
+    logger.info(
+        f"Using {evolution_model.__class__.__name__.lower()} as the evolution engine"
+    )
 
     judge_model: LLMModel | None = None
     if options.judge_engine is not None:
@@ -75,17 +83,16 @@ if __name__ == "__main__":
         logger.info(f"Using {options.judge_engine} as the judge engine")
 
     # set up evaluation model
-    # NOTE currenty we always stick to Llama as evaluation engine
+    # NOTE currenty we always stick to Llama (Llama or LlamaChat depending on evolution engine) as evaluation engine
     # TODO allow to set separate engine and model for evaluation?
-    logger.info("Using Llama as the evaluation engine")
-    evaluation_model: LLMModel
-    match options.evolution_engine:
-        case "llama" | "llamachat":
-            evaluation_model = evolution_model
-        case "openai":
-            evaluation_model = Llama(options)
-        case "openaichat":
-            evaluation_model = LlamaChat(options)
+    if isinstance(evolution_model, (Llama, LlamaChat)):
+        evaluation_model_name = evolution_model.__class__.__name__.lower()
+    elif judge_model is not None and isinstance(judge_model, (Llama, LlamaChat)):
+        evaluation_model_name = judge_model.__class__.__name__.lower()
+    else:
+        evaluation_model_name = "llamachat"
+    evaluation_model = LLMModel.get_model(name=evaluation_model_name, options=options)
+    logger.info(f"Using {evaluation_model_name} as the evaluation engine")
 
     task = get_task(options.task, evaluation_model, **options.__dict__)
     logger.info(f"Running with task {task.__class__.__name__}")
