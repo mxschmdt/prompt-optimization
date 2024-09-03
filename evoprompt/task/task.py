@@ -5,6 +5,7 @@ from dataclasses import KW_ONLY, dataclass
 from statistics import mean
 from typing import Any, Iterable, Literal
 
+import weave
 from datasets import Dataset, load_dataset
 from llama_cpp import LlamaGrammar
 from tqdm import tqdm
@@ -341,6 +342,7 @@ class Task(metaclass=ABCMeta):
     ) -> Iterable[int]:
         pass
 
+    @weave.op()
     def predict(self, prompt: str, datum: DatasetDatum) -> tuple[str, ModelUsage]:
         # run model for inference using grammar to constrain output
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
@@ -392,6 +394,7 @@ class Task(metaclass=ABCMeta):
     def _aggregate_result(self, results: list) -> float:
         pass
 
+    @weave.op()
     def evaluate(
         self,
         prompt: str,

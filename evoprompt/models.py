@@ -10,6 +10,7 @@ from typing import Any, Callable, ClassVar
 
 import llama_cpp
 import openai
+import weave
 from diskcache import Cache
 
 from evoprompt.cli import argument_parser
@@ -269,6 +270,7 @@ class Llama(LLMModel):
 
 class ChatModel:
 
+    @weave.op()
     def create_completion(
         self,
         system_message: str | None,
@@ -303,6 +305,7 @@ class ChatModel:
 
 class LlamaChat(ChatModel, Llama):
 
+    @weave.op()
     def _create_completion(
         self,
         use_cache: bool = False,

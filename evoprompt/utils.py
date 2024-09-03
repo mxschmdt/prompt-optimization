@@ -93,7 +93,7 @@ def initialize_run_directory(model):
     logger.addHandler(file_handler)
 
     logger.info(f"Hello my name is {run_name} and I live in {run_directory}")
-    return run_directory
+    return run_directory, run_name
 
 
 def escape_whitespace(text: str) -> str:

@@ -38,7 +38,12 @@ if __name__ == "__main__":
         "--seed",
         type=int,
         default=42,
-        help="Set seed for random number generator (rng). ",
+        help="Set seed for random number generator (rng).",
+    )
+    argument_parser.add_argument(
+        "--wandb-project",
+        type=str,
+        help="The name of the wandb project to log to.",
     )
     options = argument_parser.parse_args()
 
@@ -52,10 +57,11 @@ if __name__ == "__main__":
             "Judge engine cannot be 'llamachat' when evolution engine is 'llama'"
         )
 
-    # init weave tracing and do not print call link
-    weave_settings = UserSettings(disabled=False, print_call_link=False)
-    weave.init(project_name="evoprompt", settings=weave_settings)
-    wandb.init(project="evoprompt")
+    if options.wandb_project is not None:
+        # init wandb and weave tracing (with disabled call link printing)
+        weave_settings = UserSettings(disabled=False, print_call_link=False)
+        weave.init(project_name=options.wandb_project, settings=weave_settings)
+        wandb.init(project=options.wandb_project)
 
     # set up console logging and rnd
     setup_console_logger(verbosity_level=options.verbose)

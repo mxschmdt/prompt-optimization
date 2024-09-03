@@ -4,6 +4,8 @@ from abc import ABCMeta, abstractmethod
 from typing import Any
 
 from tqdm import trange
+import wandb
+import weave
 
 from evoprompt.evolution.template import get_demonstration_prompt_template
 from evoprompt.evolution.template_de import (
@@ -25,6 +27,7 @@ from evoprompt.models import LLMModel
 from evoprompt.opt_types import ModelUsage, Prompt
 from evoprompt.optimization import Judgement, PromptOptimization
 from evoprompt.task import Task
+from evoprompt.task.question_answering import QuestionAnswering
 from evoprompt.task.simplification import Simplification
 from evoprompt.task.summarization import Summarization
 from evoprompt.task.text_classification import TextClassification
@@ -94,6 +97,23 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
     def update(self, *args, **kwargs):
         pass
 
+    def log_iteration(self, t: int, prompts: list[Prompt]):
+        if wandb.run is not None:
+            best_prompt = max(prompts, key=lambda prompt: prompt.score)
+            prompt_score_avg = sum(p.score for p in prompts) / len(prompts)
+            wandb.log(
+                {
+                    "validation/best_prompt": best_prompt.score,
+                    "validation/avg_prompt": prompt_score_avg,
+                    "iteration": t,
+                },
+            )
+
+    def log_test_performance(self, test_performance: float):
+        if wandb.run is not None:
+            wandb.log({f"test/{self.task.metric_name}": test_performance})
+
+    @weave.op()
     def run(self, num_iterations: int, debug: bool = False) -> None:
         # debug mode for quick run
         if debug:
@@ -101,72 +121,91 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             num_iterations = 2
 
         self.init_run(self.population_size, num_iterations, debug=debug)
+        # log metrics to wandb
+        self.log_iteration(0, self.P[0])
 
-        # Algorithm 1 Discrete prompt optimization: EVOPROMPT
+        with weave.attributes({"run_name": self.run_name}):
 
-        # Line 2:
-        for t in self.iterations_pbar:
-            # Line 3: Selection: select a certain number of prompts from current population as parent prompts
-            # pr1,...,prk ∼ Pt−1
-            prompts_current_evolution = self.P[t - 1]
+            # Algorithm 1 Discrete prompt optimization: EVOPROMPT
 
-            new_evolutions = []
+            # Line 2:
+            for t in self.iterations_pbar:
+                # Line 3: Selection: select a certain number of prompts from current population as parent prompts
+                # pr1,...,prk ∼ Pt−1
+                prompts_current_evolution = self.P[t - 1]
 
-            for i in trange(self.population_size, desc="updates", leave=False):
-                # for both GA and DE we start with two parent prompts
-                pr1, pr2 = self.select(self.P[t - 1])
+                new_evolutions = []
 
-                # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
-                # p′i ←Evo(pr1,...,prk)
-                (
-                    p_i,
-                    judgements,
-                    evolution_usage,
-                ) = self.evolve(
-                    pr1,
-                    pr2,
-                    prompts_current_evolution=prompts_current_evolution,
-                    current_iteration=i,
-                )
-                self.total_evolution_usage += evolution_usage
+                for i in trange(self.population_size, desc="updates", leave=False):
+                    # for both GA and DE we start with two parent prompts
+                    pr1, pr2 = self.select(self.P[t - 1])
 
-                prompt_source = (
-                    "corrected" if not all(j.happy for j in judgements) else "generated"
-                )
-                evolved_prompt = self.add_prompt(
-                    p_i,
-                    parents=(pr1, pr2),
-                    meta={"gen": t, "source": prompt_source, "judgements": judgements},
-                )
-                self.total_evaluation_usage += evolved_prompt.usage
+                    # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
+                    # p′i ←Evo(pr1,...,prk)
+                    (
+                        p_i,
+                        judgements,
+                        evolution_usage,
+                    ) = self.evolve(
+                        pr1,
+                        pr2,
+                        prompts_current_evolution=prompts_current_evolution,
+                        current_iteration=i,
+                    )
+                    self.total_evolution_usage += evolution_usage
 
-                new_evolutions.append(evolved_prompt)
+                    prompt_source = (
+                        "corrected"
+                        if not all(j.happy for j in judgements)
+                        else "generated"
+                    )
+                    evolved_prompt = self.add_prompt(
+                        p_i,
+                        parents=(pr1, pr2),
+                        meta={
+                            "gen": t,
+                            "source": prompt_source,
+                            "judgements": judgements,
+                        },
+                    )
+                    self.total_evaluation_usage += evolved_prompt.usage
+                    self.log_prompt(evolved_prompt, t, i)
+
+                    new_evolutions.append(evolved_prompt)
+                    self.save_snapshot()
+                # Line 6: Update based on the evaluation scores
+                # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
+                new_population = self.update(new_evolutions, prompts_current_evolution)
+
+                # log metrics to wandb
+                self.log_iteration(t, new_population)
+
+                # store new generation
+                self.P.append(new_population)
                 self.save_snapshot()
-            # Line 6: Update based on the evaluation scores
-            # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
-            new_population = self.update(new_evolutions, prompts_current_evolution)
 
-            # store new generation
-            self.P.append(new_population)
             self.save_snapshot()
+            # Line 8: Return the best prompt, p∗, among the final population PT :
+            # p∗ ← argmaxp∈PT f(p, D)
+            p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
+            logger.info("Best prompt with score %.2f: %s", p.score, p)
 
-        self.save_snapshot()
-        # Line 8: Return the best prompt, p∗, among the final population PT :
-        # p∗ ← argmaxp∈PT f(p, D)
-        p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
-        logger.info("Best prompt with score %.2f: %s", p.score, p)
+            # We pick the prompt with the highest score on the development set and report its score on the testset.
+            test_performance, _, _ = self.task.evaluate_test(p.content)
 
-        # We pick the prompt with the highest score on the development set and report its score on the testset.
-        test_performance, _, _ = self.task.evaluate_test(p.content)
-        logger.info(
-            "Best prompt on test set: %s %s", test_performance, self.task.metric_name
-        )
-        logger.info(
-            "Usage (evolution model / evaluation model / total): %s / %s / %s",
-            self.total_evolution_usage,
-            self.total_evaluation_usage,
-            self.total_evolution_usage + self.total_evaluation_usage,
-        )
+            self.log_test_performance(test_performance)
+
+            logger.info(
+                "Best prompt on test set: %s %s",
+                test_performance,
+                self.task.metric_name,
+            )
+            logger.info(
+                "Usage (evolution model / evaluation model / total): %s / %s / %s",
+                self.total_evolution_usage,
+                self.total_evaluation_usage,
+                self.total_evolution_usage + self.total_evaluation_usage,
+            )
 
         return self.total_evolution_usage, self.total_evaluation_usage
 
@@ -178,6 +217,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
 
     # kwargs is just there for convenience, as evolve function of other optimizers might have different inputs
     # @register_action(ignore_args=["kwargs"])
+    @weave.op()
     @log_calls("Performing prompt evolution using GA")
     def evolve(
         self,
@@ -262,6 +302,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
     shorthand = "de"
 
+    @weave.op()
     @log_calls("Performing prompt evolution using DE")
     def evolve(
         self,
@@ -358,6 +399,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
 
     shorthand = "de-cot"
 
+    @weave.op()
     @log_calls("Performing prompt evolution using DE-CoT")
     def evolve(
         self,

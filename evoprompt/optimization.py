@@ -1,3 +1,4 @@
+from collections import OrderedDict
 import json
 import logging
 from pathlib import Path
@@ -10,7 +11,9 @@ from textual.containers import ScrollableContainer
 from textual.widgets import Collapsible, Footer, Label, TextArea, Static
 from rich.panel import Panel
 from rich.rule import Rule
+from tabulate import tabulate
 from tqdm import tqdm, trange
+import wandb
 
 from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import ModelUsage, OptTypeEncoder, Prompt
@@ -208,6 +211,25 @@ class PromptOptimization:
 
         return initial_population, prompt_sources
 
+    def log_prompt(self, prompt: Prompt, gen: int | None = None, i: int | None = None):
+        if wandb.run is not None:
+            wandb.log(
+                {
+                    "prompts": wandb.Html(
+                        tabulate(
+                            (
+                                (prompt.content, prompt.score, prompt.meta["gen"])
+                                for prompt in self.all_prompts.values()
+                            ),
+                            tablefmt="html",
+                            headers=["Prompt", "Score", "Gen"],
+                            showindex=True,
+                        )
+                    ),
+                    f"validation/{self.task.metric_name}": prompt.score,
+                },
+            )
+
     def add_prompt(
         self, prompt: str, parents: tuple[Prompt] | None, meta: PromptMeta
     ) -> Prompt:
@@ -241,11 +263,13 @@ class PromptOptimization:
     def get_prompts(self, prompt_ids: list[str]):
         return [self.get_prompt(p_id) for p_id in prompt_ids]
 
-    def init_run(self, num_initial_prompts: int, num_iterations: int, debug: bool = False):
+    def init_run(
+        self, num_initial_prompts: int, num_iterations: int, debug: bool = False
+    ):
         # family_tree contains the relation of prompts to its parents
         self.family_tree: dict[str, tuple[str, ...] | None] = {}
         # all_prompts contains a list of Prompt objects that took part in the optimization
-        self.all_prompts: dict[str, Prompt] = {}
+        self.all_prompts: dict[str, Prompt] = OrderedDict()
         self.P = []
         self.total_evaluation_usage = ModelUsage()
         self.total_evolution_usage = ModelUsage()
@@ -253,11 +277,17 @@ class PromptOptimization:
             1, num_iterations + 1, desc="iterations", leave=True
         )
 
-        self.run_directory = initialize_run_directory(self.evolution_model)
+        self.run_directory, self.run_name = initialize_run_directory(
+            self.evolution_model
+        )
+        if wandb.run is not None:
+            wandb.run.name = self.run_name
         self.save_snapshot()
 
         # the initial prompts
-        initial_prompts, prompt_sources = self.get_initial_prompts(num_initial_prompts, debug=debug)
+        initial_prompts, prompt_sources = self.get_initial_prompts(
+            num_initial_prompts, debug=debug
+        )
         self.P.append([])
         for prompt, prompt_source in zip(initial_prompts, prompt_sources):
             prompt = self.add_prompt(
@@ -266,6 +296,11 @@ class PromptOptimization:
             self.total_evaluation_usage += prompt.usage
             # - Initial prompts P0 = {p1, p2, . . . , pN }
             self.P[0].append(prompt)
+
+        # log initial population
+        for i, prompt in enumerate(self.P[0]):
+            self.log_prompt(prompt, 0, i)
+
         self.save_snapshot()
 
     def save_snapshot(self):
