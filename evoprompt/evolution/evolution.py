@@ -111,7 +111,12 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
     def log_test_performance(self, test_performance: float):
         if wandb.run is not None:
-            wandb.log({f"test/{self.task.metric_name}": test_performance})
+            wandb.log(
+                {
+                    f"test/{self.task.metric_name}": test_performance,
+                    "test/score": test_performance,
+                }
+            )
 
     @weave.op()
     def run(self, num_iterations: int, debug: bool = False) -> None:

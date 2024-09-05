@@ -61,7 +61,7 @@ if __name__ == "__main__":
         # init wandb and weave tracing (with disabled call link printing)
         weave_settings = UserSettings(disabled=False, print_call_link=False)
         weave.init(project_name=options.wandb_project, settings=weave_settings)
-        wandb.init(project=options.wandb_project)
+        wandb.init(project=options.wandb_project, config=options.__dict__)
 
     # set up console logging and rnd
     setup_console_logger(verbosity_level=options.verbose)
