@@ -287,7 +287,9 @@ class GeneticAlgorithm(EvolutionAlgorithm):
 
     def get_prompt_template(self):
         if self.use_evolution_demo:
-            if isinstance(self.task, (TextClassification, Summarization)):
+            if isinstance(
+                self.task, (TextClassification, Summarization, QuestionAnswering)
+            ):
                 return get_demonstration_prompt_template(
                     GA_PROMPT, GA_DEMONSTRATION_DATA_SIM
                 )
@@ -297,7 +299,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
                 )
             else:
                 raise NotImplementedError(
-                    f"Prompt with demonstration data is not implemented for task of type {type(task)}."
+                    f"Prompt with demonstration data is not implemented for task of type {type(self.task)}."
                 )
         return GA_PROMPT
 
@@ -469,7 +471,9 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
 
     def get_prompt_template(self):
         if self.use_evolution_demo:
-            if isinstance(self.task, (TextClassification, Summarization)):
+            if isinstance(
+                self.task, (TextClassification, Summarization, QuestionAnswering)
+            ):
                 demonstration_data = DE_COT_DEMONSTRATION_DATA_SIM
             elif isinstance(self.task, Simplification):
                 demonstration_data = DE_COT_DEMONSTRATION_DATA_CLS
