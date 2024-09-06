@@ -32,6 +32,7 @@ class Judgement(NamedTuple):
     original_response: str
     corrected_response: str
     happy: bool | None
+    skip: bool
 
 
 class PromptMeta(TypedDict):
@@ -43,8 +44,9 @@ class PromptMeta(TypedDict):
 class ResponseEditor(App):
     BINDINGS = [
         Binding(
-            key="ctrl+q", action="quit", description="Finish Editing & Save Prompt"
+            key="ctrl+s", action="quit", description="Finish Editing & Save Prompt"
         ),
+        Binding(key="ctrl+n", action="skip", description="Skip Prompt"),
     ]
 
     def __init__(
@@ -58,6 +60,7 @@ class ResponseEditor(App):
         self.response = original_response
         self.history = history
         self.judge_response = judge_response
+        self.skip = False  # used to mark the prompt as skipped
         super().__init__()
 
     def compose(self) -> ComposeResult:
@@ -78,6 +81,10 @@ class ResponseEditor(App):
             self.text_area,
         )
         yield Footer()
+
+    async def action_skip(self):
+        self.skip = True
+        await self.action_quit()
 
     @property
     def modified_response(self):
@@ -337,7 +344,7 @@ class PromptOptimization:
         self, instruction: str, response: str, history: ChatMessages
     ) -> Judgement:
         if self.judge_model is None:
-            return Judgement(response, response, happy=None)
+            return Judgement(response, response, happy=None, skip=False)
 
         # judge the actual response
         prompt = f"Instruction: {instruction}\nResponse: {response}"
@@ -369,10 +376,11 @@ class PromptOptimization:
         )
 
         if judge_happy:
-            return Judgement(response, response, happy=True)
+            return Judgement(response, response, happy=True, skip=False)
 
-        logger.info(f"Prompt judged as bad. Letting User change the prompt.")
+        logger.info(f"Prompt judged as bad, letting user take action.")
 
+        # let user skip or correct the response in an interactive way
         editor = ResponseEditor(
             instruction,
             response,
@@ -381,7 +389,18 @@ class PromptOptimization:
         )
         editor.run()
 
-        return Judgement(response, editor.modified_response, happy=False)
+        if editor.skip:
+            logger.info("User skipped prompt.")
+        else:
+            logger.info(
+                "User corrected prompt:\n'%s'\n -> \n'%s'",
+                response,
+                editor.modified_response,
+            )
+
+        return Judgement(
+            response, editor.modified_response, happy=False, skip=editor.skip
+        )
 
 
 def load_snapshot(path: Path):

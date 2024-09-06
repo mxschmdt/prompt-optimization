@@ -159,25 +159,27 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     )
                     self.total_evolution_usage += evolution_usage
 
-                    prompt_source = (
-                        "corrected"
-                        if not all(j.happy for j in judgements)
-                        else "generated"
-                    )
-                    evolved_prompt = self.add_prompt(
-                        p_i,
-                        parents=(pr1, pr2),
-                        meta={
-                            "gen": t,
-                            "source": prompt_source,
-                            "judgements": judgements,
-                        },
-                    )
-                    self.total_evaluation_usage += evolved_prompt.usage
-                    self.log_prompt(evolved_prompt, t, i)
+                    # If a prompt is None, it means that the prompt was skipped
+                    if p_i is not None:
+                        prompt_source = (
+                            "corrected"  # could also mean that user skipped the prompt
+                            if not all(j.happy for j in judgements)
+                            else "generated"
+                        )
+                        evolved_prompt = self.add_prompt(
+                            p_i,
+                            parents=(pr1, pr2),
+                            meta={
+                                "gen": t,
+                                "source": prompt_source,
+                                "judgements": judgements,
+                            },
+                        )
+                        self.total_evaluation_usage += evolved_prompt.usage
+                        self.log_prompt(evolved_prompt, t, i)
 
-                    new_evolutions.append(evolved_prompt)
-                    self.save_snapshot()
+                        new_evolutions.append(evolved_prompt)
+                        self.save_snapshot()
                 # Line 6: Update based on the evaluation scores
                 # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
                 new_population = self.update(new_evolutions, prompts_current_evolution)
@@ -249,6 +251,15 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         )
 
         judgement = self.judge_and_correct_step(filled_prompt, evolved_prompt, messages)
+
+        if judgement.skip:
+            # skip this prompt, for GA this is ok since during the update step we consider all prompts keeping the population size constant
+            return (
+                None,
+                [judgement],
+                usage,
+            )
+
         evolved_prompt = judgement.corrected_response
 
         if "<prompt>" in evolved_prompt:
@@ -338,6 +349,15 @@ class DifferentialEvolution(EvolutionAlgorithm):
         )
 
         judgement = self.judge_and_correct_step(filled_prompt, evolved_prompt, messages)
+
+        if judgement.skip:
+            # skip this prompt, for DE this means using the basic prompt
+            return (
+                prompts_current_evolution[current_iteration].content,
+                [judgement],
+                usage,
+            )
+
         evolved_prompt = judgement.corrected_response
 
         matches = re.findall(
@@ -450,6 +470,15 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 filled_prompt, response, history=messages
             )
             judgements.append(judgement)
+
+            if judgement.skip:
+                # skip this prompt, for DE this means using the basic prompt
+                return (
+                    prompts_current_evolution[current_iteration].content,
+                    judgements,
+                    usage,
+                )
+
             # replace last message with corrected response
             messages[-1]["content"] = judgement.corrected_response
             response = judgement.corrected_response
