@@ -144,7 +144,7 @@ class Llama(LLMModel):
         options: Namespace,
         n_gpu_layers: int = 60,
         n_threads: int = 8,
-        n_ctx: int = 4096,
+        n_ctx: int = 8192,
         **kwargs,
     ) -> None:
         # initialize model
