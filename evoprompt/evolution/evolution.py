@@ -245,12 +245,16 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             prompt1=prompt_1,
             prompt2=prompt_2,
         )
-        evolved_prompt, messages, usage = self.evolution_model.create_completion(
-            system_message=SYSTEM_MESSAGE,
-            prompt=filled_prompt,
+        evolved_prompt, history, recent_turn, usage = (
+            self.evolution_model.create_completion(
+                system_message=SYSTEM_MESSAGE,
+                prompt=filled_prompt,
+            )
         )
 
-        judgement = self.judge_and_correct_step(filled_prompt, evolved_prompt, messages)
+        judgement = self.judge_and_correct_step(
+            filled_prompt, evolved_prompt, history, recent_turn
+        )
 
         if judgement.skip:
             # skip this prompt, for GA this is ok since during the update step we consider all prompts keeping the population size constant
@@ -343,12 +347,16 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompt3=best_prompt_current_evolution,
             basic_prompt=prompts_current_evolution[current_iteration],
         )
-        evolved_prompt, messages, usage = self.evolution_model.create_completion(
-            system_message=SYSTEM_MESSAGE,
-            prompt=filled_prompt,
+        evolved_prompt, history, recent_turn, usage = (
+            self.evolution_model.create_completion(
+                system_message=SYSTEM_MESSAGE,
+                prompt=filled_prompt,
+            )
         )
 
-        judgement = self.judge_and_correct_step(filled_prompt, evolved_prompt, messages)
+        judgement = self.judge_and_correct_step(
+            filled_prompt, evolved_prompt, history, recent_turn
+        )
 
         if judgement.skip:
             # skip this prompt, for DE this means using the basic prompt
@@ -443,7 +451,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             prompts_current_evolution, key=lambda prompt: prompt.score
         )
 
-        messages = None
+        history = None
         response: str = ""
         judgements: list[Judgement] = []
         usage: ModelUsage = ModelUsage()
@@ -454,20 +462,22 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 prompt3=best_prompt_current_evolution,
                 basic_prompt=prompts_current_evolution[current_iteration],
             )
-            response, messages, usage = self.evolution_model.create_completion(
-                system_message=SYSTEM_MESSAGE,
-                prompt=filled_prompt,
-                history=messages,
-                stop="</prompt>" if idx == len(DE_COT_PROMPTS) - 1 else None,
+            response, history, recent_turn, usage = (
+                self.evolution_model.create_completion(
+                    system_message=SYSTEM_MESSAGE,
+                    prompt=filled_prompt,
+                    history=history,
+                    stop="</prompt>" if idx == len(DE_COT_PROMPTS) - 1 else None,
+                )
             )
             logger.debug(
                 "Performed evolution (step %d) using DE-CoT:\n\tInputs: %s\n\tResponse: %s",
                 idx,
-                messages,
+                history + recent_turn,
                 response,
             )
             judgement = self.judge_and_correct_step(
-                filled_prompt, response, history=messages
+                filled_prompt, response, history=history, recent_turn=recent_turn
             )
             judgements.append(judgement)
 
@@ -480,8 +490,11 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 )
 
             # replace last message with corrected response
-            messages[-1]["content"] = judgement.corrected_response
+            recent_turn[-1]["content"] = judgement.corrected_response
             response = judgement.corrected_response
+
+            # update history with recent turn
+            history += recent_turn
 
         # at this point we should get a new prompt
         if "<prompt>" in response:

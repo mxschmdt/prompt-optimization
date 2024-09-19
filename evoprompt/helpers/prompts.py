@@ -43,7 +43,7 @@ class BasePromptsFromGeneration:
 
         generated_prompts = []
         while len(generated_prompts) < num_prompts:
-            response, _, _ = self.evolution_model.create_completion(
+            response, _, _, _ = self.evolution_model.create_completion(
                 system_message=f"You are a helpful assistant. Please provide the instruction wrapped within tags <instruction> and </instruction> that belongs to the given input-output pairs.",
                 prompt=prompt,
             )

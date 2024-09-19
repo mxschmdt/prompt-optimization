@@ -81,7 +81,7 @@ class LLMModel(ABC):
         stop: str | None = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
-    ) -> tuple[str, ChatMessages, ModelUsage]:
+    ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
         pass
 
     def _get_user_message(self, content: str):
@@ -198,7 +198,7 @@ class Llama(LLMModel):
         stop: str | None = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
-    ) -> tuple[str, ModelUsage]:
+    ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
         messages = [self._get_user_message(prompt)]
         if system_message is not None:
             prompt = system_message + prompt
@@ -212,7 +212,7 @@ class Llama(LLMModel):
         )
 
         messages.append(self._get_assistant_message(reponse))
-        return reponse, messages, usage
+        return reponse, None, messages, usage
 
     def _create_completion(
         self,
@@ -280,7 +280,7 @@ class ChatModel:
         stop: str | None = None,
         history: ChatMessages | None = None,
         **kwargs: Any,
-    ) -> tuple[str, ModelUsage]:
+    ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
         # a history is prepended to the messages, and we assume that it also includes a system message, i.e., we never add a system message in this case
         # TODO is it better to check for a system message in the history?
         messages = [self._get_user_message(prompt)]
@@ -300,7 +300,7 @@ class ChatModel:
         )
 
         messages.append(self._get_assistant_message(reponse))
-        return reponse, history + messages, usage
+        return reponse, history, messages, usage
 
 
 class LlamaChat(ChatModel, Llama):

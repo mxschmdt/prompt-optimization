@@ -108,7 +108,7 @@ def paraphrase_prompts(
         if num_tries >= max_tries:
             break
         num_tries += 1
-        paraphrase, _, usage = model.create_completion(
+        paraphrase, _, _, usage = model.create_completion(
             system_message=PARAPHRASE_PROMPT,
             prompt=f"Instruction: {prompt}",
         )
@@ -341,21 +341,35 @@ class PromptOptimization:
             )
 
     def judge_and_correct_step(
-        self, instruction: str, response: str, history: ChatMessages
+        self,
+        instruction: str,
+        response: str,
+        history: ChatMessages,
+        recent_turn: ChatMessages,
     ) -> Judgement:
+        # TODO potentially move to separate class wrapping the judge model and related functionality
         if self.judge_model is None:
             return Judgement(response, response, happy=None, skip=False)
 
         # judge the actual response
-        prompt = f"Instruction: {instruction}\nResponse: {response}"
+
+        # concatenate all user and assistant messages to provide context
+        history_str = "\n".join(
+            message["content"]
+            for message in history
+            if message["role"] in ["user", "assistant"]
+        )
+        prompt = (
+            f"Context: {history_str}\nInstruction: {instruction}\nResponse: {response}"
+        )
         system_message = (
-            "You are acting as a judge. Please read the instruction and the response and decide "
-            "if the response follows the instruction. "
+            "You are acting as a judge. Please read the context, the instruction and the response "
+            "and decide if the response follows the instruction. "
             "If it does, answer 'good'. If it does not, answer 'bad'. "
             "Wrap the answer with tags <judgement> and </judgement>. "
             "Please also add an explanation for your judgement."
         )
-        judgement_response, _, _ = self.judge_model.create_completion(
+        judgement_response, _, _, _ = self.judge_model.create_completion(
             system_message=system_message,
             prompt=prompt,
         )

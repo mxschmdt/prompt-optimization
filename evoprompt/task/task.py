@@ -346,7 +346,7 @@ class Task(metaclass=ABCMeta):
     def predict(self, prompt: str, datum: DatasetDatum) -> tuple[str, ModelUsage]:
         # run model for inference using grammar to constrain output
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
-        response, _, usage = self.model.create_completion(
+        response, _, _, usage = self.model.create_completion(
             system_message=SYSTEM_MESSAGE,
             prompt=prompt,
             # grammar can be applied to constrain the model output
