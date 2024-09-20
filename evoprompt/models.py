@@ -400,18 +400,6 @@ class OpenAiChat(ChatModel, LLMModel):
 
 argument_group = argument_parser.add_argument_group("Model arguments")
 argument_group.add_argument(
-    "--evolution-engine",
-    type=str,
-    choices=LLMModel.registered_models.keys(),
-    default="llama",
-)
-argument_group.add_argument(
-    "--judge-engine",
-    type=str,
-    default=None,
-    choices=LLMModel.registered_models.keys(),
-)
-argument_group.add_argument(
     "--disable-cache",
     action="store_true",
 )
