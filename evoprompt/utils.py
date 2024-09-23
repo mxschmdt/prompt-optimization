@@ -1,6 +1,7 @@
 import inspect
 import logging
 import os
+import random
 import re
 from functools import wraps
 from pathlib import Path
@@ -56,10 +57,11 @@ def setup_console_logger(verbosity_level: int = 0):
     logging.basicConfig(handlers=(console_handler,), level=logging.NOTSET)
 
 
-run_name_prompt = """
-Create a random name that sounds german or dutch
-The parts should be separated by underscores and contain only lowercase.
-Only return the name without any text before or after.""".strip()
+run_name_prompt = (
+    "Generate a random name that sounds german or dutch. "
+    "The parts should be separated by underscores and contain only lowercase. "
+    "Only return the name without any text before or after."
+)
 
 RUNS_DIR = current_directory.parent / "runs"
 RUNS_DIR.mkdir(exist_ok=True)
@@ -75,7 +77,10 @@ def initialize_run_directory(model):
     if file_handler is not None:
         logger.removeHandler(file_handler)
 
-    response, _, _, _ = model.create_completion(None, run_name_prompt)
+    # make sure that we use high randomness for generating the run name even if a seed is set for the model
+    response, _, _, _ = model.create_completion(
+        None, run_name_prompt, temperature=2.0, seed=random.randint(0, 2**32 - 1)
+    )
     run_name_match = re.search(r"^\w+$", response, re.MULTILINE)
     existing_run_names = os.listdir(RUNS_DIR) if RUNS_DIR.exists() else []
     if run_name_match is None or run_name_match.group(0) in existing_run_names:
