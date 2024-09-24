@@ -153,6 +153,8 @@ class Llama(LLMModel):
         if seed is not None:
             add_kwargs["seed"] = seed
 
+        # TODO some options could be optional
+
         if options.llama_path is not None:
             # use local file
             self.model = llama_cpp.Llama(

@@ -7,7 +7,7 @@ from functools import wraps
 from pathlib import Path
 from pprint import pformat
 from textwrap import dedent, indent
-from typing import Any, Callable
+from typing import Any, Callable, Type, TypeVar
 from uuid import uuid4
 
 import numpy
@@ -177,7 +177,10 @@ class log_calls:
         return arguments
 
 
-def get_all_subclasses(cls):
+T = TypeVar("T")
+
+
+def get_all_subclasses(cls: Type[T]) -> set[T]:
     return set(cls.__subclasses__()).union(
         [s for c in cls.__subclasses__() for s in get_all_subclasses(c)]
     )

@@ -22,7 +22,7 @@ tasks = {
 }
 
 
-def get_task(name: str, evaluation_model: LLMModel, **options):
+def get_task(name: str, evaluation_model: LLMModel, **options) -> Task:
     if name not in tasks:
         raise ValueError("Model %s does not exist", name)
     return tasks[name](evaluation_model, **options)
@@ -31,7 +31,7 @@ def get_task(name: str, evaluation_model: LLMModel, **options):
 argument_parser.add_argument("--debug", "-d", action="store_true", default=None)
 argument_group = argument_parser.add_argument_group("Task arguments")
 argument_group.add_argument(
-    "--task",  type=str, required=True, choices=sorted(tasks.keys())
+    "--task", type=str, required=True, choices=sorted(tasks.keys())
 )
 argument_group.add_argument("--use-grammar", "-g", action="store_true")
 argument_group.add_argument(
