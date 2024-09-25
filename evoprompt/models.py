@@ -118,6 +118,7 @@ class LLMModel(ABC):
     @staticmethod
     def get_options_kwargs_hash(options: Namespace, kwargs):
         # sometimes we want to ignore certain kwargs from the hash, e.g., when they are not relevant for the model or if they are not serializable
+        kwargs = kwargs.copy()
         ignore_cache_kwargs: list[str] | None = kwargs.pop("ignore_cache_kwargs", None)
         if ignore_cache_kwargs is not None:
             options = Namespace(
@@ -347,7 +348,7 @@ class HfLlamaChat(ChatModel, Llama):
         import torch
         import transformers
 
-        super().__init__(options)
+        super().__init__(options, **kwargs)
 
         # initialize model
         self.pipeline = transformers.pipeline(
