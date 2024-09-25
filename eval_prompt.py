@@ -2,6 +2,8 @@ import argparse
 import logging
 from argparse import Namespace
 
+import torch
+
 from evoprompt.models import LLMModel
 from evoprompt.task import get_task, tasks
 from evoprompt.utils import setup_console_logger
@@ -14,7 +16,15 @@ def evaluate_prompt(prompt: str, task_name: str, args: Namespace):
 
     # evaluation_model = LLMModel.get_model(name="llamachat", options=args)
     evaluation_model = LLMModel.get_model(
-        name="hfllamachat", options=args, model="PKU-Alignment/alpaca-7b-reproduced"
+        name="hfllamachat",
+        options=args,
+        # model="PKU-Alignment/alpaca-7b-reproduced",
+        model="chavinlo/alpaca-native",
+        load_in_8bit=True,
+        torch_dtype=torch.float16,
+        device_map="auto",
+        # torch_dtype is not JSON serializable therefore we ignore it
+        ignore_cache_kwargs=["torch_dtype"],
     )
 
     task = get_task(task_name, evaluation_model, **vars(args))
