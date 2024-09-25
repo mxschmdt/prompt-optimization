@@ -117,6 +117,18 @@ class LLMModel(ABC):
 
     @staticmethod
     def get_options_kwargs_hash(options: Namespace, kwargs):
+        # sometimes we want to ignore certain kwargs from the hash, e.g., when they are not relevant for the model or if they are not serializable
+        ignore_cache_kwargs: list[str] | None = kwargs.pop("ignore_cache_kwargs", None)
+        if ignore_cache_kwargs is not None:
+            options = Namespace(
+                **{
+                    k: v
+                    for k, v in vars(options).items()
+                    if k not in ignore_cache_kwargs
+                }
+            )
+            kwargs = {k: v for k, v in kwargs.items() if k not in ignore_cache_kwargs}
+
         unique_options_key = json.dumps(
             (vars(options), kwargs),
             sort_keys=True,
