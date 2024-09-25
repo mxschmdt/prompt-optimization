@@ -353,6 +353,8 @@ class Task(metaclass=ABCMeta):
             grammar=self._get_grammar(datum) if self.use_grammar else None,
             # we use cached completions to speed up the process although we loose the non-deterministic behavior of LMs, but we're ok with a single result
             use_cache=True,
+            # use less randomness, i.e., more certain outputs
+            temperature=0.0,
         )
 
         if not self.use_grammar:
