@@ -119,16 +119,27 @@ class LLMModel(ABC):
     def get_options_kwargs_hash(options: Namespace, kwargs):
         # sometimes we want to ignore certain kwargs from the hash, e.g., when they are not relevant for the model or if they are not serializable
         kwargs = kwargs.copy()
+
+        def iter_dict(d: dict, prefix: str = ""):
+            for k, v in d.items():
+                k = f"{prefix}{k}"
+                if isinstance(v, dict):
+                    yield from iter_dict(v, prefix=f"{k}.")
+                else:
+                    yield k, v
+
         ignore_cache_kwargs: list[str] | None = kwargs.pop("ignore_cache_kwargs", None)
         if ignore_cache_kwargs is not None:
             options = Namespace(
                 **{
                     k: v
-                    for k, v in vars(options).items()
+                    for k, v in iter_dict(vars(options))
                     if k not in ignore_cache_kwargs
                 }
             )
-            kwargs = {k: v for k, v in kwargs.items() if k not in ignore_cache_kwargs}
+            kwargs = {
+                k: v for k, v in iter_dict(kwargs) if k not in ignore_cache_kwargs
+            }
 
         unique_options_key = json.dumps(
             (vars(options), kwargs),
@@ -342,7 +353,7 @@ class HfLlamaChat(ChatModel, Llama):
     def __init__(
         self,
         options: Namespace,
-        model_id="meta-llama/Meta-Llama-3.1-8B-Instruct",
+        model="meta-llama/Meta-Llama-3.1-8B-Instruct",
         **kwargs,
     ) -> None:
         import torch
@@ -350,12 +361,23 @@ class HfLlamaChat(ChatModel, Llama):
 
         super().__init__(options, **kwargs)
 
+        # set some default values
+        model_kwargs = kwargs.pop("model_kwargs", {})
+        if "torch_dtype" not in model_kwargs:
+            model_kwargs["torch_dtype"] = torch.bfloat16
+        if "device_map" not in model_kwargs:
+            model_kwargs["device_map"] = "auto"
+
         # initialize model
         self.pipeline = transformers.pipeline(
             "text-generation",
-            model=model_id,
-            model_kwargs={"torch_dtype": torch.bfloat16},
-            device_map="auto",
+            model=model,
+            model_kwargs=model_kwargs,
+            **kwargs,
+        )
+        # Setting the pad token to the eos token to avoid stdout prints
+        self.pipeline.model.generation_config.pad_token_id = (
+            self.pipeline.model.generation_config.eos_token_id
         )
 
     def _create_completion(

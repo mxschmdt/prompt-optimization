@@ -14,19 +14,21 @@ logger = logging.getLogger(__name__)
 def evaluate_prompt(prompt: str, task_name: str, args: Namespace):
     logger.info(f'Evaluating prompt "{prompt}"')
 
-    # evaluation_model = LLMModel.get_model(name="llamachat", options=args)
     evaluation_model = LLMModel.get_model(
         name="hfllamachat",
+        # name="llamachat",
         options=args,
-        # model="PKU-Alignment/alpaca-7b-reproduced",
-        model="chavinlo/alpaca-native",
-        load_in_8bit=True,
-        torch_dtype=torch.float16,
-        device_map="auto",
-        # use less randomness, i.e., more certain outputs
-        temperature=0.0,
+        model="PKU-Alignment/alpaca-7b-reproduced",
+        # model="chavinlo/alpaca-native",
+        model_kwargs=dict(
+            load_in_8bit=True,
+            torch_dtype=torch.float16,
+            device_map="auto",
+            # use less randomness, i.e., more certain outputs
+            temperature=0.0,
+        ),
         # torch_dtype is not JSON serializable therefore we ignore it
-        ignore_cache_kwargs=["torch_dtype"],
+        ignore_cache_kwargs=["model_kwargs.torch_dtype"],
     )
 
     task = get_task(task_name, evaluation_model, **vars(args))
