@@ -37,8 +37,7 @@ class BasePromptsFromGeneration:
         self.validation_dataset: Dataset
         samples = self.validation_dataset._select_contiguous(0, 5)
         prompt = "I gave a friend an instruction and five inputs. The friend read the instruction and wrote an output for every one of the inputs. Here are the input-output pairs:\n"
-        for sample in samples:
-            prompt += f"\n\n{self._get_prompt_text_for_datum(sample)}\n{self._get_generation_prefix()}{self._get_gold_label_generation_for_datum(sample)}\n"
+        prompt += self.build_demonstration_prompt(samples, prompt=prompt)
         prompt += "\nThe instruction was "
 
         generated_prompts = []

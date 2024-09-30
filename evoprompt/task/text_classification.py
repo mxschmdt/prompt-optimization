@@ -23,7 +23,7 @@ class TextClassification(Task):
         else:
             matches = re.findall(
                 # regex that matches class labels after the generation prefix
-                rf"{self._get_generation_prefix()}({'|'.join(class_mapping.keys())})",
+                rf"{self._get_prediction_prefix()}({'|'.join(class_mapping.keys())})",
                 response,
                 flags=re.IGNORECASE,
             )
@@ -64,12 +64,12 @@ class TextClassification(Task):
         ).shuffle(42)
         sample_ids = []
 
-        def check_sample_label(sample, label, gold_label_for_datum_fn):
+        def filter_sample_for_label(sample, label, gold_label_for_datum_fn):
             return gold_label_for_datum_fn(sample) == label
 
         for label in self._get_label_mapping().values():
             sample_ids_for_label = dataset_with_row_indices.filter(
-                check_sample_label,
+                filter_sample_for_label,
                 fn_kwargs={
                     "label": label,
                     "gold_label_for_datum_fn": self._get_gold_label_for_datum,
@@ -77,13 +77,6 @@ class TextClassification(Task):
             )[:n_evaluation_demo]["idx"]
             sample_ids += sample_ids_for_label
         return sample_ids
-
-    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
-        # NOTE it seems that quotes in the prompt make it worse
-        return f"{self._get_input_prefix()}{self._get_text_for_datum(datum)}"
-
-    @abstractmethod
-    def _get_text_for_datum(self, datum: DatasetDatum) -> str: ...
 
     # NOTE cannot be cached since grammar is not picklable
     def _get_grammar(self, datum: DatasetDatum, verbose: bool = False):
@@ -94,17 +87,22 @@ class TextClassification(Task):
             verbose=verbose,
         )
 
-    @staticmethod
-    def _get_input_prefix():
-        return "Text: "
+    def _get_prompt_text_for_datum(
+        self, datum: DatasetDatum, use_prefix: bool = False
+    ) -> str:
+        text = self._get_text_for_datum(datum)
+        if use_prefix:
+            return f"Text: {text}"
+        return text
 
     @abstractmethod
-    def _get_label_mapping(self) -> Mapping:
-        pass
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str: ...
 
     @abstractmethod
-    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
-        pass
+    def _get_label_mapping(self) -> Mapping: ...
+
+    @abstractmethod
+    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str: ...
 
     @lru_cache
     def _get_inverse_label_mapping(self):

@@ -36,11 +36,13 @@ class LLMModel(ABC):
         cls.register_arguments(argument_parser)
 
     @classmethod
-    def get_model(cls, name: str, options: Namespace, **kwargs):
+    def get_model(cls, name: str, **kwargs):
         if name not in LLMModel.registered_models:
-            raise ValueError("Model %s does not exist", name)
+            raise ValueError(
+                f"Model {name} does not exist; avilable models: {list(LLMModel.registered_models.keys())}"
+            )
 
-        key = cls.get_options_kwargs_hash(options, kwargs)
+        key = cls.get_options_kwargs_hash(**kwargs)
         # check if model is already loaded
         if cls in LLMModel.loaded_models:
             model, model_key = LLMModel.loaded_models[cls]
@@ -49,20 +51,20 @@ class LLMModel(ABC):
                     f"Model {model} is already loaded with different arguments"
                 )
         else:
-            model = LLMModel.registered_models[name](options=options, **kwargs)
+            model = LLMModel.registered_models[name](**kwargs)
             LLMModel.loaded_models[cls] = (model, key)
         return model
 
-    def __init__(self, options: Namespace, **kwargs):
+    def __init__(self, ignore_cache_kwargs: list[str] | None = None, **kwargs):
         self.usage = ModelUsage()
 
         # store kwargs for caching
-        self.options = options
-        self.kwargs = kwargs
+        self.kwargs = kwargs.copy()
+        self.kwargs["ignore_cache_kwargs"] = ignore_cache_kwargs
 
         # set up caching for model calls
         self._call_model_cached = None
-        if not options.disable_cache:
+        if "disable_cache" not in self.kwargs or not self.kwargs["disable_cache"]:
             cache = Cache(Path(".cache_dir", self.model_cache_key))
 
             @cache.memoize(typed=True, ignore=[0, "func"])
@@ -71,7 +73,6 @@ class LLMModel(ABC):
 
             self._call_model_cached = _call_function
 
-    @abstractmethod
     def create_completion(
         self,
         system_message: str | None,
@@ -82,21 +83,49 @@ class LLMModel(ABC):
         history: ChatMessages | None = None,
         **kwargs: Any,
     ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
+        messages = [self._get_user_message(prompt)]
+        if system_message is not None:
+            prompt = system_message + prompt
+
+        reponse, usage = self._create_completion(
+            prompt=prompt,
+            stop=stop,
+            use_cache=use_cache,
+            max_tokens=self.kwargs.get("max_tokens", None),
+            **kwargs,
+        )
+
+        messages.append(self._get_assistant_message(reponse))
+        return reponse, None, messages, usage
+
+    def _get_prediction_prefix(self):
+        # some models use a special token prefix for the prediction
+        return None
+
+    def _get_input_prefix(self):
+        # some models have a special token for the input
+        return None
+
+    @abstractmethod
+    def _create_completion(
+        self,
+        **kwargs,
+    ):
         pass
 
-    def _get_user_message(self, content: str):
+    def _get_user_message(self, content: Any):
         return {
             "role": "user",
             "content": content,
         }
 
-    def _get_system_message(self, content: str):
+    def _get_system_message(self, content: Any):
         return {
             "role": "system",
             "content": content,
         }
 
-    def _get_assistant_message(self, content: str):
+    def _get_assistant_message(self, content: Any):
         return {
             "role": "assistant",
             "content": content,
@@ -116,7 +145,7 @@ class LLMModel(ABC):
             return model_completion_fn(**kwargs)
 
     @staticmethod
-    def get_options_kwargs_hash(options: Namespace, kwargs):
+    def get_options_kwargs_hash(**kwargs):
         # sometimes we want to ignore certain kwargs from the hash, e.g., when they are not relevant for the model or if they are not serializable
         kwargs = kwargs.copy()
 
@@ -130,19 +159,12 @@ class LLMModel(ABC):
 
         ignore_cache_kwargs: list[str] | None = kwargs.pop("ignore_cache_kwargs", None)
         if ignore_cache_kwargs is not None:
-            options = Namespace(
-                **{
-                    k: v
-                    for k, v in iter_dict(vars(options))
-                    if k not in ignore_cache_kwargs
-                }
-            )
             kwargs = {
                 k: v for k, v in iter_dict(kwargs) if k not in ignore_cache_kwargs
             }
 
         unique_options_key = json.dumps(
-            (vars(options), kwargs),
+            kwargs,
             sort_keys=True,
         )
         return hashlib.sha1(unique_options_key.encode()).hexdigest()
@@ -152,11 +174,15 @@ class LLMModel(ABC):
         return (
             str(self.model_name).replace("/", "_")
             + "/"
-            + self.get_options_kwargs_hash(self.options, self.kwargs)
+            + self.get_options_kwargs_hash(**self.kwargs)
         )
 
-    @classmethod
+    @property
     @abstractmethod
+    def model_name(self):
+        pass
+
+    @classmethod
     def register_arguments(cls, parser: ArgumentParser):
         pass
 
@@ -192,7 +218,7 @@ class Llama(LLMModel):
                 **add_kwargs,
                 **kwargs,
             )
-            self.model_name = Path(options.llama_path).stem
+            self._model_name = Path(options.llama_path).stem
         else:
             # use pre-trained model from HF hub
             self.model = llama_cpp.Llama.from_pretrained(
@@ -207,38 +233,13 @@ class Llama(LLMModel):
                 **add_kwargs,
                 **kwargs,
             )
-            self.model_name = Path(
+            self._model_name = Path(
                 options.llama_model, options.llama_model_file
             ).with_suffix("")
 
         # pass all arguments to super constructor which should be taken into account for caching
         # needs to be called after model is initialized
         super().__init__(options=options, n_ctx=n_ctx, **kwargs)
-
-    def create_completion(
-        self,
-        system_message: str | None,
-        prompt: str,
-        *,
-        use_cache: bool = False,
-        stop: str | None = None,
-        history: ChatMessages | None = None,
-        **kwargs: Any,
-    ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
-        messages = [self._get_user_message(prompt)]
-        if system_message is not None:
-            prompt = system_message + prompt
-
-        reponse, usage = self._create_completion(
-            prompt=prompt,
-            stop=stop,
-            use_cache=use_cache,
-            max_tokens=self.options.max_tokens,
-            **kwargs,
-        )
-
-        messages.append(self._get_assistant_message(reponse))
-        return reponse, None, messages, usage
 
     def _create_completion(
         self,
@@ -254,6 +255,10 @@ class Llama(LLMModel):
 
         usage = ModelUsage(**response["usage"])
         return response_text, usage
+
+    @property
+    def model_name(self):
+        return self._model_name
 
     @classmethod
     def register_arguments(cls, parser: ArgumentParser):
@@ -301,6 +306,8 @@ class ChatModel:
         self,
         system_message: str | None,
         prompt: str,
+        prompt_context_separator: str | None = None,
+        prompt_context: str | None = None,
         *,
         use_cache: bool = False,
         stop: str | None = None,
@@ -316,12 +323,14 @@ class ChatModel:
                 history = [self._get_system_message(system_message)]
             else:
                 history = []
+        # we prepend the history to the messages, and append an empty assistant message to add the generation token
+        messages_for_model = history + messages + [self._get_assistant_message("")]
 
         reponse, usage = self._create_completion(
-            messages=history + messages,
+            messages=messages_for_model,
             stop=stop,
             use_cache=use_cache,
-            max_tokens=self.options.max_tokens,
+            max_tokens=self.kwargs.get("max_tokens", None),
             **kwargs,
         )
 
@@ -348,37 +357,45 @@ class LlamaChat(ChatModel, Llama):
         return response_text, usage
 
 
-class HfLlamaChat(ChatModel, Llama):
+class HfChat(ChatModel, LLMModel):
 
     def __init__(
         self,
-        options: Namespace,
         model="meta-llama/Meta-Llama-3.1-8B-Instruct",
+        ignore_cache_kwargs: list[str] | None = None,
         **kwargs,
     ) -> None:
         import torch
         import transformers
 
-        super().__init__(options, **kwargs)
+        self._model_name = model
 
-        # set some default values
-        model_kwargs = kwargs.pop("model_kwargs", {})
-        if "torch_dtype" not in model_kwargs:
-            model_kwargs["torch_dtype"] = torch.bfloat16
-        if "device_map" not in model_kwargs:
-            model_kwargs["device_map"] = "auto"
+        # we collect all arguments to make sure they are passed to the super constructor
+        # also set some default values
+        model_kwargs = {
+            "task": "text-generation",
+            "model": model,
+            "torch_dtype": kwargs.pop("torch_dtype", torch.bfloat16),
+            "device_map": kwargs.pop("device_map", "auto"),
+        }
+        if "do_sample" in kwargs:
+            model_kwargs["do_sample"] = kwargs.pop("do_sample")
+
+        # pass all arguments to super constructor which should be taken into account for caching
+        super().__init__(**model_kwargs, ignore_cache_kwargs=ignore_cache_kwargs)
 
         # initialize model
         self.pipeline = transformers.pipeline(
-            "text-generation",
-            model=model,
-            model_kwargs=model_kwargs,
-            **kwargs,
+            **model_kwargs,
         )
         # Setting the pad token to the eos token to avoid stdout prints
-        self.pipeline.model.generation_config.pad_token_id = (
-            self.pipeline.model.generation_config.eos_token_id
-        )
+        # TODO sometimes there are multiple eos tokens, how to handle this?
+        if not isinstance(
+            self.pipeline.model.generation_config.eos_token_id, (list, tuple)
+        ):
+            self.pipeline.model.generation_config.pad_token_id = (
+                self.pipeline.model.generation_config.eos_token_id
+            )
 
     def _create_completion(
         self,
@@ -387,6 +404,9 @@ class HfLlamaChat(ChatModel, Llama):
         max_tokens: int = None,
         **kwargs,
     ):
+        # input(
+        #     f"The input for the model will look like this:\n{self.pipeline.tokenizer.apply_chat_template(messages, tokenize=False)}"
+        # )
         response = self._call_model(
             self.pipeline,
             text_inputs=messages,
@@ -395,24 +415,49 @@ class HfLlamaChat(ChatModel, Llama):
             **kwargs,
         )
         response_text = response[0]["generated_text"][-1]["content"]
-        # TODO no usage supported by HF pipeline; manually compute usage?
+        # no usage supported by HF pipeline; TODO manually compute usage?
         usage = ModelUsage()
         return response_text, usage
 
+    @property
+    def model_name(self):
+        return self._model_name
 
-class OpenAiChat(ChatModel, LLMModel):
+
+# For Alpaca we build inputs to follow the fine-tuning chat format like https://github.com/tatsu-lab/stanford_alpaca/blob/761dc5bfbdeeffa89b8bff5d038781a4055f796a/README.md?plain=1#L56-L66
+class AlpacaHfChat(HfChat):
+    def __init__(
+        self,
+        *args,
+        model="chavinlo/alpaca-native",
+        **kwargs,
+    ):
+        super().__init__(*args, **kwargs, model=model)
+
+        # chat template for Alpaca adapted from https://huggingface.co/Vezora/Mistral-22B-v0.1/blob/c15d70465e2fc46c3c4d7fec8fb62f533d4ef09b/tokenizer_config.json#L30
+        self.pipeline.tokenizer.chat_template = "{% if messages[0]['role'] == 'system' %}{% set loop_messages = messages[1:] %}{% set system_message = messages[0]['content'] %}{% else %}{% set loop_messages = messages %}{% set system_message = false %}{% endif %}{% if system_message != false %}{{ system_message + '\\n\\n' }}{% endif %}{% for message in loop_messages %}{% if (message['role'] == 'user') != (loop.index0 % 2 == 0) %}{{ raise_exception('Conversation roles must alternate user/assistant/user/assistant/...') }}{% endif %}{% if message['role'] == 'user' %}{{ '### Instruction:\\n' + message['content'].strip() + '\\n\\n' }}{% elif message['role'] == 'assistant' %}{{ '### Response:\\n'  + message['content'].strip()}}{% endif %}{% endfor %}"
+
+    def _get_input_prefix(self):
+        return "### Input:\n"
+
+    def _get_prediction_prefix(self):
+        # Alpaca uses a special token prefix for the prediction
+        return "\n### Response:\n"
+
+
+class OpenAIChat(ChatModel, LLMModel):
     """Queries an OpenAI model using its API."""
 
     def __init__(
         self,
-        options: Namespace,
+        model_kwargs: dict,
         **kwargs,
     ) -> None:
         # initialize client for API calls
         self.openai_client = openai.OpenAI(**kwargs)
-        self.model_name = options.openai_model
+        self._model_name = model_kwargs["openai_model"]
 
-        super().__init__(options, **kwargs)
+        super().__init__(model_kwargs, **kwargs)
 
     def _create_completion(
         self,
@@ -433,6 +478,10 @@ class OpenAiChat(ChatModel, LLMModel):
     def register_arguments(cls, parser: ArgumentParser):
         group = parser.add_argument_group("OpenAI model arguments")
         group.add_argument("--openai-model", "-m", type=str, default="gpt-3.5-turbo")
+
+    @property
+    def model_name(self):
+        return self._model_name
 
 
 argument_group = argument_parser.add_argument_group("Model arguments")

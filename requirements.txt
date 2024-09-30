@@ -16,3 +16,5 @@ sacremoses
 textual
 wandb
 weave
+bitsandbytes
+sentencepiece

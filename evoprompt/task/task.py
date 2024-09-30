@@ -17,9 +17,7 @@ from evoprompt.utils import log_calls
 logger = logging.getLogger(__name__)
 
 
-SYSTEM_MESSAGE = """
-You are given an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.
-"""
+SYSTEM_MESSAGE = "You are given an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request."
 
 DatasetDatum = dict
 
@@ -148,7 +146,7 @@ def get_evaluation_strategy(evaluation_strategy_key: EvaluationStrategyKey):
 
 
 class EvaluationStrategy:
-    def __init__(self, task):
+    def __init__(self, task: "Task"):
         self.task = task
 
     @abstractmethod
@@ -197,7 +195,7 @@ class ShortestFirstStrategy(EarlyStoppingStrategy):
         self, dataset: Dataset, parent_histories: ParentHistories | None
     ):
         sorted_dataset = sorted(
-            dataset, key=lambda x: len(self.task._get_prompt_text_for_datum(x))
+            dataset, key=lambda x: len(self.task.build_prompt_input(x))
         )
         return super().get_dataset_iterator(sorted_dataset, parent_histories)
 
@@ -274,6 +272,10 @@ class Task(metaclass=ABCMeta):
         self.use_grammar = use_grammar
         self.n_evaluation_demo = n_evaluation_demo
 
+        # TODO do we want to be able to set these?
+        self.force_task_input_prefix = False
+        self.force_task_prediction_prefix = False
+
         self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(self)
         logger.info(
             f"using evaluation strategy: {self.evaluation_strategy.__class__.__name__}"
@@ -342,59 +344,16 @@ class Task(metaclass=ABCMeta):
     ) -> Iterable[int]:
         pass
 
-    @weave.op()
-    def predict(self, prompt: str, datum: DatasetDatum) -> tuple[str, ModelUsage]:
-        # run model for inference using grammar to constrain output
-        # TODO grammar also depends on prompt and vice-versa -> what are good labels?
-        response, _, _, usage = self.model.create_completion(
-            system_message=SYSTEM_MESSAGE,
-            prompt=prompt,
-            # grammar can be applied to constrain the model output
-            grammar=self._get_grammar(datum) if self.use_grammar else None,
-            # we use cached completions to speed up the process although we loose the non-deterministic behavior of LMs, but we're ok with a single result
-            use_cache=True,
-            # use less randomness, i.e., more certain outputs
-            temperature=0.0,
-        )
 
-        if not self.use_grammar:
-            # we postprocess the model output to return as answer
-            response = response.strip()
+    @log_calls("Evaluating validation dataset")
+    def evaluate_validation(
+        self, prompt: str, parent_histories: list[list[float]] | None = None
+    ):
+        return self.evaluate(prompt, self.validation_dataset, parent_histories)
 
-        return response, usage
-
-    def _build_prompt(self, prompt: str, datum: DatasetDatum) -> str:
-        prompt = f"{prompt}\n\n{self._get_prompt_text_for_datum(datum)}\n{self._get_generation_prefix()}"
-        return prompt
-
-    @abstractmethod
-    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str: ...
-
-    @abstractmethod
-    def _get_generation_prefix() -> str: ...
-
-    @abstractmethod
-    def _get_grammar(self, datum: DatasetDatum) -> LlamaGrammar:
-        pass
-
-    @abstractmethod
-    def _evaluate_sample(self, response: str, datum: DatasetDatum) -> Any: ...
-
-    @abstractmethod
-    def _parse_response(self, response: str) -> str: ...
-
-    @abstractmethod
-    def _get_gold_label_for_datum(self, datum: DatasetDatum) -> str:
-        pass
-
-    @abstractmethod
-    # This method is needed for the demonstration examples.
-    def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str:
-        pass
-
-    @abstractmethod
-    def _aggregate_result(self, results: list) -> float:
-        pass
+    @log_calls("Evaluating test dataset")
+    def evaluate_test(self, prompt: str):
+        return self.evaluate(prompt, self.test_dataset, no_early_stopping=True)
 
     @weave.op()
     def evaluate(
@@ -412,22 +371,24 @@ class Task(metaclass=ABCMeta):
         evaluation_history = []
 
         # augment prompt with demonstration samples
-        prompt += "".join(
-            [
-                f"\n\n{self._get_prompt_text_for_datum(datum)}\n{self._get_generation_prefix()}{self._get_gold_label_generation_for_datum(datum)}"
-                for datum in self.demonstration_samples
-            ]
-        )
+        prompt_with_examples = self.build_demonstration_prompt(self.demonstration_samples, prompt=prompt)
 
         for datum in dataset_iterator:
             # build prompt for current sample
-            prompt_for_datum = self._build_prompt(prompt, datum)
+
+            prompt_for_datum = self.build_prompt_input(datum, prompt=prompt_with_examples, use_prediction_prefix=self.model._get_prediction_prefix() is None)
+            # input(f"Prompt for datum:\n{prompt_for_datum}")
             # run prediction
-            response, usage = self.predict(prompt=prompt_for_datum, datum=datum)
+            response, usage = self.predict(prompt=prompt_for_datum, grammar=self._get_grammar(datum))
+            # input(f"Response: '{response}'")
             # parse response
             response = self._parse_response(response=response)
+            # input(f"Parsed response: {response}")
             # evaluate response
             result = self._evaluate_sample(response=response, datum=datum)
+            # input(
+            #     f"Prediction: {response}, Gold label: {self._get_gold_label_generation_for_datum(datum)}, Result: {result}"
+            # )
             results.append(result)
             current_metric = self._aggregate_result(results)
             dataset_iterator.set_postfix({self.metric_name: f"{current_metric:.2f}"})
@@ -442,16 +403,71 @@ class Task(metaclass=ABCMeta):
                 break
 
         return self._aggregate_result(results), evaluation_usage, evaluation_history
+    
+    @weave.op()
+    def predict(self, prompt: str, grammar: LlamaGrammar) -> tuple[str, ModelUsage]:
+        # run model for inference using grammar to constrain output
+        # TODO grammar also depends on prompt and vice-versa -> what are good labels?
+        response, _, _, usage = self.model.create_completion(
+            system_message=SYSTEM_MESSAGE,
+            prompt=prompt,
+            # grammar can be applied to constrain the model output
+            grammar=grammar if self.use_grammar else None,
+            # we use cached completions to speed up the process although we loose the non-deterministic behavior of LMs, but we're ok with a single result
+            use_cache=True,
+            # use less randomness, i.e., more certain outputs
+            temperature=0.0,
+        )
 
-    @log_calls("Evaluating validation dataset")
-    def evaluate_validation(
-        self, prompt: str, parent_histories: list[list[float]] | None = None
-    ):
-        return self.evaluate(prompt, self.validation_dataset, parent_histories)
+        if not self.use_grammar:
+            # we postprocess the model output to return as answer
+            response = response.strip()
 
-    @log_calls("Evaluating test dataset")
-    def evaluate_test(self, prompt: str):
-        return self.evaluate(prompt, self.test_dataset, no_early_stopping=True)
+        return response, usage
+    
+    def build_prompt_input(
+        self, sample, prompt: str = "", use_prediction_prefix: bool = False,
+    ) -> str:
+        # the default is to use the prompt as is and concatenate the datum string
+        prompt += f"\n\n{self.model._get_input_prefix() if self.model._get_input_prefix() is not None else ""}{self._get_prompt_text_for_datum(sample, use_prefix=self.force_task_input_prefix or not self.model._get_input_prefix())}"
+        if use_prediction_prefix:
+            prompt += f"\n{self._get_prediction_prefix().strip()} "
+        return prompt.strip()
+    
+    def build_demonstration_prompt(
+        self,
+        demonstration_samples: list[dict],
+        prompt: str = "",
+    ) -> str:
+        for sample in demonstration_samples:
+            prompt += "\n\n" + self.build_prompt_input(sample)
+            prompt += f"\n{self.model._get_prediction_prefix() if self.model._get_prediction_prefix() is not None else self._get_prediction_prefix()}{self._get_gold_label_generation_for_datum(sample)}"
+        return prompt.strip()
+    
+    @abstractmethod
+    def _get_prompt_text_for_datum(self, datum: DatasetDatum, use_prefix: bool = False) -> str: ...
+
+    @abstractmethod
+    def _get_prediction_prefix() -> str: ...
+
+    @abstractmethod
+    def _get_grammar(self, datum: DatasetDatum) -> LlamaGrammar:
+        pass
+
+    @abstractmethod
+    def _evaluate_sample(self, response: str, datum: DatasetDatum) -> Any: ...
+
+    @abstractmethod
+    def _parse_response(self, response: str) -> str: ...
+
+    @abstractmethod
+    # This method is needed for the demonstration examples.
+    def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str:
+        pass
+
+    @abstractmethod
+    def _aggregate_result(self, results: list) -> float:
+        pass
 
     @property
     @abstractmethod
