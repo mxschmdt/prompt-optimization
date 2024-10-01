@@ -107,14 +107,14 @@ class QuestionAnswering(Task):
         # otherwise the answer is from the context as enforced by the grammar
         prefix_to_match = self._get_prediction_prefix().replace(" ", r"\s?")
         matches = re.findall(
-            # regex that matches class labels after "Response: "
+            # regex that matches class labels after prediction prefix
             rf"(?:{prefix_to_match})?(.+)",
             response.splitlines()[-1],
             flags=re.IGNORECASE,
         )
         # look for an answer in the response, if not found, use whole response
         if matches:
-            return matches[-1]
+            return matches[0]
         else:
             return response
 
