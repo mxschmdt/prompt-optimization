@@ -275,7 +275,8 @@ class Llama(LLMModel):
             "max_tokens": max_tokens,
         }
         if enforce_randomness:
-            model_call_kwargs["temperature"] = 2.0
+            # same temperature as in evoprompt paper reference implementation
+            model_call_kwargs["temperature"] = 0.5
             model_call_kwargs["seed"] = random.randint(0, 2**32 - 1)
         else:
             model_call_kwargs["temperature"] = 0.0
@@ -398,7 +399,8 @@ class LlamaChat(ChatModel, Llama):
             "max_tokens": max_tokens,
         }
         if enforce_randomness:
-            model_call_kwargs["temperature"] = 2.0
+            # same temperature as in evoprompt paper reference implementation
+            model_call_kwargs["temperature"] = 0.5
             model_call_kwargs["seed"] = random.randint(0, 2**32 - 1)
         else:
             model_call_kwargs["temperature"] = 0.0
@@ -478,7 +480,8 @@ class HfChat(ChatModel, LLMModel):
             "max_length": max_tokens if max_tokens is not None else 2048,
         }
         if enforce_randomness:
-            model_call_kwargs["temperature"] = 2.0
+            # same temperature as in evoprompt paper reference implementation
+            model_call_kwargs["temperature"] = 0.5
             model_call_kwargs["do_sample"] = True
         else:
             model_call_kwargs["do_sample"] = False
@@ -575,7 +578,8 @@ class OpenAIChat(ChatModel, LLMModel):
             "max_completion_tokens": max_tokens if max_tokens is not None else 1024,
         }
         if enforce_randomness:
-            model_call_kwargs["temperature"] = 2.0
+            # same temperature as in evoprompt paper reference implementation
+            model_call_kwargs["temperature"] = 0.5
         else:
             model_call_kwargs["temperature"] = 0.0
 
