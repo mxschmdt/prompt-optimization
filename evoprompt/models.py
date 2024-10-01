@@ -66,7 +66,7 @@ class LLMModel(ABC):
 
         # set up caching for model calls
         self._call_model_cached = None
-        if "disable_cache" not in self.kwargs or not self.kwargs["disable_cache"]:
+        if not self.kwargs.get("disable_cache", False):
             cache = Cache(Path(".cache_dir", self.model_cache_key))
 
             @cache.memoize(typed=True, ignore=[0, "func"])
