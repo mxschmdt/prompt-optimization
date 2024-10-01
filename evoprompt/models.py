@@ -209,7 +209,7 @@ class Llama(LLMModel):
         chat_handler: str | None = None,
         verbose: int | bool = False,
         llama_verbose: bool = False,
-        n_gpu_layers: int = 60,
+        n_gpu_layers: int = -1,
         n_threads: int = 8,
         n_ctx: int = 8192,
         **kwargs,
