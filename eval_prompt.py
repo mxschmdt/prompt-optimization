@@ -15,9 +15,9 @@ def evaluate_prompt(prompt: str, task_name: str, args: Namespace):
     logger.info(f'Evaluating prompt "{prompt}"')
 
     evaluation_model = LLMModel.get_model(
-        name="hfchat",
+        # name="hfchat",
         # name="alpacahfchat",
-        # name="llamachat",
+        name="llamachat",
         # model="PKU-Alignment/alpaca-7b-reproduced",
         # model="chavinlo/alpaca-native",
         load_in_8bit=True,
@@ -42,24 +42,28 @@ def evaluate_prompt(prompt: str, task_name: str, args: Namespace):
 if __name__ == "__main__":
 
     def main():
-        init_rng(1)
-        setup_console_logger()
-
         argparser = argparse.ArgumentParser()
         argparser.add_argument("-p", "--prompt", type=str, required=True)
         argparser.add_argument(
             "-t", "--task", type=str, choices=sorted(tasks.keys()), required=True
         )
+        argparser.add_argument(
+            "-v", "--verbose", action="count", default=0, help="Increase verbosity"
+        )
         args = argparser.parse_args()
+
+        init_rng(1)
+        setup_console_logger(verbosity_level=args.verbose)
 
         options = Namespace(
             llama_path=None,
             chat_format=None,
             chat_handler=None,
-            verbose=False,
             llama_verbose=False,
             llama_model="QuantFactory/Meta-Llama-3.1-8B-Instruct-GGUF",
+            # llama_model="TheBloke/Llama-2-70B-Chat-GGUF",
             llama_model_file="Meta-Llama-3.1-8B-Instruct.Q8_0.gguf",
+            # llama_model_file="llama-2-70b-chat.Q4_K_M.gguf",
             disable_cache=False,
             use_grammar=False,
             evaluation_strategy="simple",
