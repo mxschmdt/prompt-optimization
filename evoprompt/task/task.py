@@ -415,7 +415,7 @@ class Task(metaclass=ABCMeta):
             # we use cached completions to speed up the process although we loose the non-deterministic behavior of LMs, but we're ok with a single result
             use_cache=True,
             # use less randomness, i.e., more certain outputs
-            enforce_randomness=False,
+            use_randomness=False,
         )
 
         if not self.use_grammar:

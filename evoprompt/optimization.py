@@ -113,7 +113,7 @@ def paraphrase_prompt(
         paraphrase, _, _, usage = model.create_completion(
             system_message=PARAPHRASE_PROMPT,
             prompt=prompt,
-            enforce_randomness=True,
+            use_randomness=True,
         )
         total_usage += usage
         if "<prompt>" in paraphrase:

@@ -58,8 +58,6 @@ if __name__ == "__main__":
             load_in_8bit=True,
             torch_dtype=torch.float16,
             device_map="auto",
-            # use less randomness, i.e., more certain outputs
-            enforce_randomness=False,
             # temperature=0.0,
             # torch_dtype is not JSON serializable therefore we ignore it
             ignore_cache_kwargs=["torch_dtype"],

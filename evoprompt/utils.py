@@ -81,7 +81,7 @@ def initialize_run_directory(model):
     response, _, _, _ = model.create_completion(
         system_message=None,
         prompt=run_name_prompt,
-        enforce_randomness=True,
+        use_randomness=True,
     )
     run_name_match = re.search(r"^\w+$", response, re.MULTILINE)
     existing_run_names = os.listdir(RUNS_DIR) if RUNS_DIR.exists() else []

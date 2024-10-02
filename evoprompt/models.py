@@ -83,7 +83,7 @@ class LLMModel(ABC):
         use_cache: bool = False,
         grammar: llama_cpp.LlamaGrammar | None = None,
         stop: str | None = None,
-        enforce_randomness: bool = False,
+        use_randomness: bool = False,
         **kwargs,
     ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
         messages = [self._get_user_message(prompt)]
@@ -96,7 +96,7 @@ class LLMModel(ABC):
             stop=stop,
             use_cache=use_cache,
             max_tokens=self.kwargs.get("max_tokens", None),
-            enforce_randomness=enforce_randomness,
+            use_randomness=use_randomness,
         )
 
         messages.append(self._get_assistant_message(reponse))
@@ -119,7 +119,7 @@ class LLMModel(ABC):
         grammar: llama_cpp.LlamaGrammar | None = None,
         stop: str | None = None,
         max_tokens: int | None = None,
-        enforce_randomness: bool = False,
+        use_randomness: bool = False,
     ): ...
 
     def _get_user_message(self, content: Any):
@@ -265,7 +265,7 @@ class Llama(LLMModel):
         grammar: llama_cpp.LlamaGrammar | None = None,
         stop: str | None = None,
         max_tokens: int | None = None,
-        enforce_randomness: bool = False,
+        use_randomness: bool = False,
     ):
         # setup kwargs for model call
         model_call_kwargs = {
@@ -274,7 +274,7 @@ class Llama(LLMModel):
             "stop": stop,
             "max_tokens": max_tokens,
         }
-        if enforce_randomness:
+        if use_randomness:
             # same temperature as in evoprompt paper reference implementation
             model_call_kwargs["temperature"] = 0.5
             model_call_kwargs["seed"] = random.randint(0, 2**32 - 1)
@@ -346,7 +346,7 @@ class ChatModel:
         grammar: llama_cpp.LlamaGrammar | None = None,
         stop: str | None = None,
         history: ChatMessages | None = None,
-        enforce_randomness: bool = False,
+        use_randomness: bool = False,
         **kwargs,
     ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
         # a history is prepended to the messages, and we assume that it also includes a system message, i.e., we never add a system message in this case
@@ -368,7 +368,7 @@ class ChatModel:
             stop=stop,
             use_cache=use_cache,
             max_tokens=self.kwargs.get("max_tokens", None),
-            enforce_randomness=enforce_randomness,
+            use_randomness=use_randomness,
         )
 
         messages.append(self._get_assistant_message(reponse))
@@ -386,7 +386,7 @@ class LlamaChat(ChatModel, Llama):
         grammar: llama_cpp.LlamaGrammar | None = None,
         stop: str | None,
         max_tokens: int | None,
-        enforce_randomness: bool,
+        use_randomness: bool,
     ):
         # input(
         #     f"The input for the model will look like this:\n{format_llama3(messages).prompt}"
@@ -398,7 +398,7 @@ class LlamaChat(ChatModel, Llama):
             "stop": stop,
             "max_tokens": max_tokens,
         }
-        if enforce_randomness:
+        if use_randomness:
             # same temperature as in evoprompt paper reference implementation
             model_call_kwargs["temperature"] = 0.5
             model_call_kwargs["seed"] = random.randint(0, 2**32 - 1)
@@ -470,7 +470,7 @@ class HfChat(ChatModel, LLMModel):
         use_cache: bool,
         stop: str | None,
         max_tokens: int | None,
-        enforce_randomness: bool,
+        use_randomness: bool,
         **kwargs,
     ):
         # setup kwargs for model call
@@ -479,7 +479,7 @@ class HfChat(ChatModel, LLMModel):
             "stop": stop,
             "max_length": max_tokens if max_tokens is not None else 2048,
         }
-        if enforce_randomness:
+        if use_randomness:
             # same temperature as in evoprompt paper reference implementation
             model_call_kwargs["temperature"] = 0.5
             model_call_kwargs["do_sample"] = True
@@ -524,7 +524,7 @@ class AlpacaHfChat(HfChat):
         use_cache: bool,
         stop: str | None,
         max_tokens: int | None,
-        enforce_randomness: bool,
+        use_randomness: bool,
         **kwargs,
     ):
         # for some reason adding an empty assistant message yields different generations than adding it manually in the chat template
@@ -533,7 +533,7 @@ class AlpacaHfChat(HfChat):
             use_cache=use_cache,
             stop=stop,
             max_tokens=max_tokens,
-            enforce_randomness=enforce_randomness,
+            use_randomness=use_randomness,
             **kwargs,
         )
 
@@ -568,7 +568,7 @@ class OpenAIChat(ChatModel, LLMModel):
         use_cache: bool,
         stop: str | None,
         max_tokens: int | None,
-        enforce_randomness: bool,
+        use_randomness: bool,
     ):
         # setup kwargs for model call
         model_call_kwargs = {
@@ -577,7 +577,7 @@ class OpenAIChat(ChatModel, LLMModel):
             "stop": stop,
             "max_completion_tokens": max_tokens if max_tokens is not None else 1024,
         }
-        if enforce_randomness:
+        if use_randomness:
             # same temperature as in evoprompt paper reference implementation
             model_call_kwargs["temperature"] = 0.5
         else:
