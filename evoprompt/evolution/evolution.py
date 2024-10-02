@@ -469,7 +469,9 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                     system_message=SYSTEM_MESSAGE,
                     prompt=filled_prompt,
                     history=history,
-                    use_randomness=idx in self.steps_using_randomness,
+                    # the models often repeat the instuction which could also contain </prompt> therefore we should not stop early
+                    stop=None, # "</prompt>" if idx == len(DE_COT_PROMPTS) - 1 else None,
+                    use_randomness=True,
                 )
             )
             logger.debug(
