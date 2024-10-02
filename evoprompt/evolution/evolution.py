@@ -436,6 +436,28 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
 
     shorthand = "de-cot"
 
+    def __init__(
+        self,
+        population_size: int,
+        *,
+        task: Task,
+        evolution_model: LLMModel,
+        evaluation_model: LLMModel,
+        judge_model: LLMModel | None,
+        run_options: dict[str, Any] = {},
+    ) -> None:
+        super().__init__(
+            population_size,
+            task=task,
+            evolution_model=evolution_model,
+            evaluation_model=evaluation_model,
+            judge_model=judge_model,
+            run_options=run_options,
+        )
+
+        # let us control the randomness depending on the evolution step
+        self.steps_using_randomness = (1,)
+
     @weave.op()
     @log_calls("Performing prompt evolution using DE-CoT")
     def evolve(
@@ -471,7 +493,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                     history=history,
                     # the models often repeat the instuction which could also contain </prompt> therefore we should not stop early
                     stop=None, # "</prompt>" if idx == len(DE_COT_PROMPTS) - 1 else None,
-                    use_randomness=True,
+                    use_randomness=idx in self.steps_using_randomness,
                 )
             )
             logger.debug(
