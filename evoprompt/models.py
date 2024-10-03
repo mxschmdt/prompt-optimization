@@ -3,6 +3,8 @@ import inspect
 import json
 import logging
 import random
+import sqlite3
+import time
 import warnings
 from abc import ABC, abstractmethod
 from argparse import ArgumentParser
@@ -67,7 +69,14 @@ class LLMModel(ABC):
         # set up caching for model calls
         self._call_model_cached = None
         if not self.kwargs.get("disable_cache", False):
-            cache = Cache(Path(".cache_dir", self.model_cache_key))
+            while True:
+                try:
+                    cache = Cache(Path(".cache_dir", self.model_cache_key))
+                    break
+                except sqlite3.OperationalError as e:
+                    logger.warning(f"Failed to open cache: {e}", exc_info=True)
+                    # wait some random number of time
+                    time.sleep(random.random() * 5)
 
             @cache.memoize(typed=True, ignore=[0, "func"])
             def _call_function(func, *args, **kwargs):
@@ -606,6 +615,7 @@ argument_group = argument_parser.add_argument_group("Model arguments")
 argument_group.add_argument(
     "--disable-cache",
     action="store_true",
+    help="Disable caching of model calls",
 )
 argument_group.add_argument(
     "--max-tokens",
