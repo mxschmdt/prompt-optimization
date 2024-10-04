@@ -24,7 +24,9 @@ tasks = {
 
 def get_task(name: str, evaluation_model: LLMModel, **options) -> Task:
     if name not in tasks:
-        raise ValueError("Model %s does not exist", name)
+        raise ValueError(
+            f"Task %{name} does not exist; available tasks: {list(tasks.keys())}"
+        )
     return tasks[name](evaluation_model, **options)
 
 

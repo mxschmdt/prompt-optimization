@@ -8,7 +8,7 @@ from datasets import Dataset
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
 
-from evoprompt.helpers.prompts import BasePromptsFromGeneration
+from evoprompt.task.base_prompts_mixin import BasePromptsFromGeneration
 from evoprompt.opt_types import ModelUsage
 from evoprompt.task.task import DatasetDatum, Task
 from evoprompt.utils import get_rng
@@ -70,10 +70,14 @@ class QuestionAnswering(Task):
             )
 
     @staticmethod
-    def _get_generation_prefix():
+    def _get_prediction_prefix():
         return "Answer: "
 
-    def _get_prompt_text_for_datum(self, datum: DatasetDatum) -> str:
+    def _get_prompt_text_for_datum(
+        self, datum: DatasetDatum, use_prefix: bool = False
+    ) -> str:
+        # for qa we always use prefixes because there are multple inputs
+        # TODO Shall we try omitting the prefix?
         context = self._get_context_for_datum(datum)
         question = self._get_question_for_datum(datum)
         return f"Context: {context}\nQuestion: {question}"
@@ -101,16 +105,16 @@ class QuestionAnswering(Task):
             return response
         # if we do not use a grammar, we need to extract the answer from the response
         # otherwise the answer is from the context as enforced by the grammar
-        prefix_to_match = self._get_generation_prefix().replace(" ", r"\s?")
+        prefix_to_match = self._get_prediction_prefix().replace(" ", r"\s?")
         matches = re.findall(
-            # regex that matches class labels after "Response: "
+            # regex that matches class labels after prediction prefix
             rf"(?:{prefix_to_match})?(.+)",
             response.splitlines()[-1],
             flags=re.IGNORECASE,
         )
         # look for an answer in the response, if not found, use whole response
         if matches:
-            return matches[-1]
+            return matches[0]
         else:
             return response
 
@@ -124,6 +128,9 @@ class QuestionAnswering(Task):
             references=[{"answers": gold_answers, "id": _id}],
         )
         return result["f1"]
+
+    @abstractmethod
+    def _get_gold_label_for_datum(self, datum: DatasetDatum): ...
 
     def _aggregate_result(self, results: list[float]) -> float:
         return sum(results) / len(results)
@@ -190,6 +197,7 @@ class SQuAD(BasePromptsFromGeneration, QuestionAnswering):
         return datum["answers"]
 
     def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str:
+        # TODO use all answers -- does this actually happen in any QA dataset??
         return self._get_gold_label_for_datum(datum)["text"][0]
 
     @property

@@ -79,7 +79,9 @@ def initialize_run_directory(model):
 
     # make sure that we use high randomness for generating the run name even if a seed is set for the model
     response, _, _, _ = model.create_completion(
-        None, run_name_prompt, temperature=2.0, seed=random.randint(0, 2**32 - 1)
+        system_message=None,
+        prompt=run_name_prompt,
+        use_randomness=True,
     )
     run_name_match = re.search(r"^\w+$", response, re.MULTILINE)
     existing_run_names = os.listdir(RUNS_DIR) if RUNS_DIR.exists() else []

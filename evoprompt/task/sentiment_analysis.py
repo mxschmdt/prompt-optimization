@@ -4,7 +4,7 @@ from typing import Mapping
 
 from datasets import load_dataset
 
-from evoprompt.helpers.prompts import BasePromptsFromJsonMixin
+from evoprompt.task.base_prompts_mixin import BasePromptsFromJsonMixin
 from evoprompt.task import TextClassification
 from evoprompt.task.task import DatasetDatum
 
@@ -23,7 +23,7 @@ class SentimentAnalysis(TextClassification):
         return {"negative": 0, "positive": 1}
 
     @staticmethod
-    def _get_generation_prefix():
+    def _get_prediction_prefix():
         return "Sentiment: "
 
 

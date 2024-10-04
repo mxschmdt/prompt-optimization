@@ -2,7 +2,7 @@ import logging
 
 from evaluate import load as load_metric
 
-from evoprompt.helpers.prompts import BasePromptsFromJsonMixin
+from evoprompt.task.base_prompts_mixin import BasePromptsFromJsonMixin
 from evoprompt.task import TextGeneration
 from evoprompt.task.task import DatasetDatum
 
@@ -16,7 +16,7 @@ class Summarization(TextGeneration):
         self.metric = load_metric("evaluate-metric/rouge")
 
     def compute_metric(self, datum: DatasetDatum, prediction: str) -> float:
-        gold_label = self._get_gold_label_for_datum(datum)
+        gold_label = self._get_gold_label_generation_for_datum(datum)
         return (
             self.metric.compute(predictions=[prediction], references=[gold_label])[
                 "rougeL"
@@ -25,7 +25,7 @@ class Summarization(TextGeneration):
         )
 
     @staticmethod
-    def _get_generation_prefix():
+    def _get_prediction_prefix():
         return "Summary: "
 
     @property
@@ -55,5 +55,5 @@ class SAMSum(BasePromptsFromJsonMixin, Summarization):
         return datum["dialogue"]
 
     @staticmethod
-    def _get_gold_label_for_datum(datum: DatasetDatum) -> str:
+    def _get_gold_label_generation_for_datum(datum: DatasetDatum) -> str:
         return datum["summary"]
