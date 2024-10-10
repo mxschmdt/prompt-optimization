@@ -124,7 +124,6 @@ if __name__ == "__main__":
         population_size=10,
         task=task,
         evolution_model=evolution_model,
-        evaluation_model=evaluation_model,
         judge_model=judge_model,
         run_options=options.__dict__,
     )

@@ -437,12 +437,12 @@ class Task(metaclass=ABCMeta):
         use_prediction_prefix: bool = False,
     ) -> tuple[ChatMessage, ChatMessages]:
         # the default is to use the prompt as is and concatenate the datum string
-        prompt = self._get_prompt_text_for_datum(
+        datum_input = self._get_prompt_text_for_datum(
             sample, use_prefix=self.force_task_input_prefix
         )
         if use_prediction_prefix:
-            prompt += f"\n{self._get_prediction_prefix().strip()}"
-        return self.model.build_input_data(prompt, instruction)
+            datum_input += f"\n{self._get_prediction_prefix().strip()}"
+        return self.model.build_input_data(datum_input, instruction)
 
     def build_demonstration_prompt(
         self,

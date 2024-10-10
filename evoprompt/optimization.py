@@ -153,13 +153,11 @@ class PromptOptimization:
         *,
         task: Task,
         evolution_model: LLMModel,
-        evaluation_model: LLMModel,
         judge_model: LLMModel | None,
         run_options: dict[str, Any] = {},
     ) -> None:
         self.task = task
         self.evolution_model = evolution_model
-        self.evaluation_model = evaluation_model
         self.judge_model = judge_model
         self.run_options = run_options
 
@@ -174,7 +172,7 @@ class PromptOptimization:
         return self.task.evaluate_validation(prompt, parent_histories)
 
     def get_initial_prompts(self, num_initial_prompts: int, debug: bool = False):
-        # this implements the para_topk algorothm from https://github.com/beeevita/EvoPrompt
+        # this implements the para_topk algorithm from https://github.com/beeevita/EvoPrompt
         base_prompts = self.task.base_prompts
         if debug:
             base_prompts = base_prompts[:2]

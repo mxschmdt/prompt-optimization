@@ -23,7 +23,7 @@ from evoprompt.evolution.template_ga import (
     GA_DEMONSTRATION_DATA_SIM,
     GA_PROMPT,
 )
-from evoprompt.models import LLMModel
+from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import ModelUsage, Prompt
 from evoprompt.optimization import Judgement, PromptOptimization
 from evoprompt.task import Task
@@ -50,14 +50,12 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         *,
         task: Task,
         evolution_model: LLMModel,
-        evaluation_model: LLMModel,
         judge_model: LLMModel | None,
         run_options: dict[str, Any] = {},
     ) -> None:
         super().__init__(
             task=task,
             evolution_model=evolution_model,
-            evaluation_model=evaluation_model,
             judge_model=judge_model,
             run_options=run_options,
         )
@@ -163,7 +161,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     if p_i is not None:
                         prompt_source = (
                             "corrected"  # could also mean that user skipped the prompt
-                            if not all(j.happy for j in judgements)
+                            if False in [j.happy for j in judgements]
                             else "generated"
                         )
                         evolved_prompt = self.add_prompt(
@@ -195,7 +193,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             # Line 8: Return the best prompt, p∗, among the final population PT :
             # p∗ ← argmaxp∈PT f(p, D)
             p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
-            logger.info("Best prompt with score %.2f: %s", p.score, p)
+            logger.info(
+                "Best prompt with score %.2f: %s (Source: %s - Gen: %d)",
+                p.score,
+                p,
+                p.meta["source"],
+                p.meta["gen"],
+            )
 
             # We pick the prompt with the highest score on the development set and report its score on the testset.
             test_performance, _, _ = self.task.evaluate_test(p.content)

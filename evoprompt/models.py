@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 import hashlib
 import inspect
+from itertools import zip_longest
 import json
 import logging
 import random
@@ -122,25 +123,32 @@ class LLMModel(ABC):
     def build_demonstration_data(
         self,
         demonstrations: Iterable[tuple[str, str]],
-        instruction: str | None,
+        instruction: list[str] | str | None,
         **kwargs,
     ) -> ChatMessages:
         if not isinstance(self, ChatModel):
             raise ValueError(
                 f"Model {self} does not support building demonstration data"
             )
+
+        if not isinstance(instruction, list):
+            instruction = [instruction]
         messages = []
-        for input_, output in demonstrations:
+        for (input_, output), _instruction in zip_longest(
+            demonstrations, instruction, fillvalue=instruction[-1]
+        ):
             messages.extend(
-                self.build_input_data(input_, instruction=instruction, **kwargs)[1]
+                self.build_input_data(input_, instruction=_instruction, **kwargs)[1]
             )
             messages.append(self._get_assistant_message(output))
         return messages
 
     def build_input_data(
-        self, prompt: str, instruction: str | None = None, **kwargs
+        self, input_: str, instruction: str | None = None, **kwargs
     ) -> ChatMessages:
-        return instruction, [self._get_user_message(prompt)]
+        return instruction, [
+            self._get_user_message(input_ if input_ is not None else instruction)
+        ]
 
     def _get_prediction_prefix(self):
         # some models use a special token prefix for the prediction
@@ -162,19 +170,19 @@ class LLMModel(ABC):
         use_randomness: bool = False,
     ): ...
 
-    def _get_user_message(self, content: Any):
+    def _get_user_message(self, content: Any) -> ChatMessage:
         return {
             "role": "user",
             "content": content,
         }
 
-    def _get_system_message(self, content: Any):
+    def _get_system_message(self, content: Any) -> ChatMessage:
         return {
             "role": "system",
             "content": content,
         }
 
-    def _get_assistant_message(self, content: Any):
+    def _get_assistant_message(self, content: Any) -> ChatMessage:
         return {
             "role": "assistant",
             "content": content,
@@ -400,10 +408,10 @@ class ChatModel:
 
         # we prepend the history to the messages
         # the chat format should take care of adding appropriate assistant messages for generating the completion
-        messages_for_model = messages
         if history is None:
-            history = []
-        messages_for_model = history + messages_for_model
+            messages_for_model = messages
+        else:
+            messages_for_model = history + messages
         # prepend system message if available
         if system_message is not None:
             if isinstance(system_message, str):
@@ -569,19 +577,19 @@ class AlpacaHfChat(HfChat):
         self.pipeline.tokenizer.chat_template = "{% if messages[0]['role'] == 'system' %}{% set loop_messages = messages[1:] %}{% set system_message = messages[0]['content'] %}{% else %}{% set loop_messages = messages %}{% set system_message = false %}{% endif %}{% if system_message != false %}{{ system_message }}{% endif %}{% for message in loop_messages %}{% if (message['role'] == 'user') != (loop.index0 % 2 == 0) %}{{ raise_exception('Conversation roles must alternate user/assistant/user/assistant/...') }}{% endif %}{% if message['role'] == 'user' %}{{ '\\n\\n### Instruction:\\n' + message['content'].strip() + '\\n\\n' }}{% elif message['role'] == 'assistant' %}{{ '### Response:\\n'  + message['content'].strip()}}{% endif %}{% endfor %}"
 
     def build_input_data(
-        self, prompt: str, instruction: str = None, **kwargs
+        self, input_: str, instruction: str = None, **kwargs
     ) -> ChatMessages:
         # For Alpaca we add the instruction for each input (and assume that content is the context, otherwise the content should contain the instruction)
-        return self.SYSTEM_MESSAGE, [
-            self._get_user_message(
-                (
-                    (instruction + "\n\n" + self._get_input_prefix())
-                    if instruction is not None
-                    else ""
-                )
-                + prompt
-            )
-        ]
+        if instruction is None:
+            assert (
+                input_ is not None
+            ), "Either instruction or input must be provided for Alpaca"
+            prompt_input = input_
+        else:
+            prompt_input = instruction
+            if input_ is not None:
+                prompt_input += "\n\n" + self._get_input_prefix() + input_
+        return self.SYSTEM_MESSAGE, [self._get_user_message(prompt_input)]
 
     @staticmethod
     def _get_input_prefix():
