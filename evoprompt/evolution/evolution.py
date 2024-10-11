@@ -108,6 +108,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         end_token: str = "</prompt>",
         allow_missing_end_token: bool = True,
     ):
+        # TODO another option would be to select the first match that is not equal to " and " (which is part of the instruction and usually repeated in the response)
         matches = re.findall(
             # regex that matches any characters between last pair of `start_token` and `end_token`, and optionally allow missing `end_token`
             rf"{start_token}(?!.*{start_token})(?:(.*){end_token}{"|(.*)" if allow_missing_end_token else ""})",
@@ -297,7 +298,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         )
 
         judgement = self.judge_and_correct_step(
-            filled_prompt, response, history, recent_turn
+            filled_prompt, response, history=None, recent_turn=recent_turn
         )
 
         if judgement.skip:
@@ -410,11 +411,11 @@ class DifferentialEvolution(EvolutionAlgorithm):
         )
 
         judgement = self.judge_and_correct_step(
-            filled_prompt, response, history, recent_turn
+            filled_prompt, response, history=None, recent_turn=recent_turn
         )
 
         if judgement.skip:
-            # skip this prompt, for DE this means using the basic prompt
+            # user asked to skip this prompt, for DE this means using the basic prompt
             return (
                 prompts_current_evolution[current_iteration].content,
                 [judgement],
@@ -532,11 +533,11 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 self.evolution_model._get_user_message(filled_prompt)
             )
             # TODO Shall we still use only a single turn containing all messages if we do not use demonstrations for evolution?
-            messages = self.condense_messages(evolutions_steps)
+            prompt = self.condense_messages(evolutions_steps, return_str=True)
             response, history, recent_turn, usage = (
                 self.evolution_model.create_completion(
                     system_message=SYSTEM_MESSAGE,
-                    messages=messages,
+                    prompt=prompt,
                     history=messages_demos,
                     # the models often repeat the instuction which could also contain </prompt> therefore we should not stop early
                     stop=None,
@@ -552,13 +553,18 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 history + recent_turn,
                 response,
             )
+            # TODO use serialized messages as prompt or use previous evolution steps as history?
             judgement = self.judge_and_correct_step(
-                filled_prompt, response, history=history, recent_turn=recent_turn
+                filled_prompt,
+                response,
+                history=evolutions_steps[:-2],
+                recent_turn=recent_turn,
+                # prompt, response, history=None, recent_turn=recent_turn
             )
             judgements.append(judgement)
 
             if judgement.skip:
-                # skip this prompt, for DE this means using the basic prompt
+                # user asked to skip this prompt, for DE this means using the basic prompt
                 return (
                     prompts_current_evolution[current_iteration].content,
                     judgements,
@@ -595,8 +601,12 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
 
         return evolved_prompt, judgements, usage
 
-    def condense_messages(self, messages: list[ChatMessages]) -> list[dict]:
+    def condense_messages(
+        self, messages: list[ChatMessages], return_str: bool = False
+    ) -> list[dict] | str:
         if not messages:
+            if return_str:
+                return ""
             return []
 
         if messages[-1]["role"] == "assistant":
@@ -606,6 +616,12 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             assistant_turn = None
 
         user_turn = "\n\n".join(message["content"] for message in messages)
+        if return_str:
+            assert (
+                assistant_turn is None
+            ), "Cannot return string if most recent turn is from assistant."
+            return user_turn
+
         messages = [self.evolution_model._get_user_message(user_turn)]
         if assistant_turn is not None:
             messages.append(assistant_turn)

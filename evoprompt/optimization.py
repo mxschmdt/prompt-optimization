@@ -67,16 +67,17 @@ class ResponseEditor(App):
 
     def compose(self) -> ComposeResult:
         self.text_area = TextArea.code_editor(self.response, soft_wrap=True)
-        yield ScrollableContainer(
-            *(
-                Collapsible(
-                    Static(message["content"]),
-                    title=message["role"],
-                    collapsed=idx != len(self.history) - 1,
+        if self.history is not None:
+            yield ScrollableContainer(
+                *(
+                    Collapsible(
+                        Static(message["content"]),
+                        title=message["role"],
+                        collapsed=idx != len(self.history) - 1,
+                    )
+                    for idx, message in enumerate(self.history)
                 )
-                for idx, message in enumerate(self.history)
             )
-        )
         yield ScrollableContainer(
             Label(Panel(self.judge_response, title="Judge response")),
             Label(Rule(title="Response to edit"), expand=True),
@@ -347,7 +348,7 @@ class PromptOptimization:
         self,
         instruction: str,
         response: str,
-        history: ChatMessages,
+        history: ChatMessages | None,
         recent_turn: ChatMessages,
     ) -> Judgement:
         # TODO potentially move to separate class wrapping the judge model and related functionality
@@ -357,27 +358,37 @@ class PromptOptimization:
         # judge the actual response
 
         # concatenate all user and assistant messages to provide context
-        history_str = "\n".join(
-            message["content"]
-            for message in history
-            if message["role"] in ["user", "assistant"]
-        )
-        # TODO What if the history does not exist (is empty), i.e., for the first step in de-cot?
-        prompt = (
-            f"Context: {history_str}\nInstruction: {instruction}\nResponse: {response}"
-        )
-        system_message = (
-            "You are acting as a judge. Please read the context, the instruction and the response "
-            "and decide if the response follows the instruction. "
-            "If it does, answer 'good'. If it does not, answer 'bad'. "
-            "Wrap the answer with tags <judgement> and </judgement>. "
-            "Please also add an explanation for your judgement."
-        )
+        # if there is no history, only show instruction and response
+        if history:
+            history_str = "\n".join(
+                message["content"]
+                for message in history
+                if message["role"] in ["user", "assistant"]
+            )
+            prompt = f"Context:\n{history_str}\n\nInstruction:\n{instruction}\n\nResponse:\n{response}"
+            system_message = (
+                "You are acting as a judge. Please read the context, the instruction and the response "
+                "and decide if the response follows the instruction. "
+                "If it does, answer 'good'. If it does not, answer 'bad'. "
+                "Wrap the answer with tags <judgement> and </judgement>. "
+                "Please also add an explanation for your judgement."
+            )
+        else:
+            prompt = f"Instruction:\n{instruction}\n\nResponse:\n{response}"
+            system_message = (
+                "You are acting as a judge. Please read the instruction and the response "
+                "and decide if the response follows the instruction. "
+                "If it does, answer 'good'. If it does not, answer 'bad'. "
+                "Wrap the answer with tags <judgement> and </judgement>. "
+                "Please also add an explanation for your judgement."
+            )
+
         # input(f"System message:\n{system_message}\n\nPrompt:\n{prompt}\n")
         judgement_response, _, _, _ = self.judge_model.create_completion(
             system_message=system_message,
             prompt=prompt,
         )
+        # input(f"Judgement response:\n{judgement_response}\n")
         matches = re.findall(
             # regex that matches `good` and `bad` between <judgement> and </judgement> where additional characters can be present, e.g., whitespace
             r"<judgement>.*(good|bad).*</judgement>",
@@ -407,7 +418,7 @@ class PromptOptimization:
         editor = ResponseEditor(
             instruction,
             response,
-            history[:-1],
+            history[:-1] if history is not None else None,
             judge_response=judgement_response,
         )
         editor.run()
@@ -418,13 +429,12 @@ class PromptOptimization:
             delta = Differ().compare(
                 response.splitlines(), editor.modified_response.splitlines()
             )
+            delta = [
+                line for line in delta if line.startswith("+") or line.startswith("-")
+            ]
             logger.info(
-                "User corrected prompt (delta):\n%s",
-                "\n".join(
-                    line
-                    for line in delta
-                    if line.startswith("+") or line.startswith("-")
-                ),
+                "User corrected prompt (delta):%s",
+                ("\n" + "\n".join(delta)) if delta else " No changes",
                 # "User corrected prompt:\n'%s'\n -> \n'%s'",
                 # response,
                 # editor.modified_response,
