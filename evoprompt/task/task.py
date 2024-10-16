@@ -11,7 +11,7 @@ from llama_cpp import LlamaGrammar
 from tqdm import tqdm
 
 from evoprompt.models import ChatMessage, ChatMessages, LLMModel
-from evoprompt.opt_types import ModelUsage
+from evoprompt.opt_types import ModelUsage, PromptSource
 from evoprompt.utils import log_calls
 
 logger = logging.getLogger(__name__)
@@ -492,4 +492,5 @@ class Task(metaclass=ABCMeta):
 
     @property
     @abstractmethod
-    def base_prompts(self) -> list[str]: ...
+    def base_prompts(self) -> tuple[list[str], list[PromptSource]]: 
+        return [], []

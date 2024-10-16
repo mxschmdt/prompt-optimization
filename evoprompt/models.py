@@ -427,8 +427,12 @@ class ChatModel:
             use_randomness=use_randomness,
         )
 
-        messages.append(self._get_assistant_message(reponse))
-        return reponse, history, messages, usage
+        return (
+            reponse,
+            history,
+            messages + [self._get_assistant_message(reponse)],
+            usage,
+        )
 
 
 class LlamaChat(ChatModel, Llama):

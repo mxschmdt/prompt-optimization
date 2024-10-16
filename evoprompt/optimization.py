@@ -4,7 +4,7 @@ import re
 from collections import OrderedDict
 from difflib import Differ
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, Optional, TypedDict
+from typing import Any, Optional
 
 import wandb
 from rich.panel import Panel
@@ -18,7 +18,13 @@ from tqdm import tqdm, trange
 
 from evoprompt.cli import argument_parser
 from evoprompt.models import ChatMessages, LLMModel
-from evoprompt.opt_types import ModelUsage, OptTypeEncoder, Prompt
+from evoprompt.opt_types import (
+    Judgement,
+    ModelUsage,
+    OptTypeEncoder,
+    Prompt,
+    PromptMeta,
+)
 from evoprompt.task import Task
 from evoprompt.utils import initialize_run_directory, log_calls
 
@@ -26,21 +32,6 @@ logger = logging.getLogger(__name__)
 
 
 PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>."""
-
-PromptSource = Literal["baseprompt", "paraphrase", "evolution", "corrected"]
-
-
-class Judgement(NamedTuple):
-    original_response: str
-    corrected_response: str
-    happy: bool | None
-    skip: bool
-
-
-class PromptMeta(TypedDict):
-    gen: int
-    source: PromptSource
-    judgements: list[Judgement]
 
 
 class ResponseEditor(App):
@@ -174,7 +165,7 @@ class PromptOptimization:
 
     def get_initial_prompts(self, num_initial_prompts: int, debug: bool = False):
         # this implements the para_topk algorithm from https://github.com/beeevita/EvoPrompt
-        base_prompts = self.task.base_prompts
+        base_prompts, base_prompts_sources = self.task.base_prompts
         if debug:
             base_prompts = base_prompts[:2]
 
@@ -187,15 +178,14 @@ class PromptOptimization:
 
         # take at most half of the best prompts
         sorted_results = sorted(
-            zip(evaluation_results, base_prompts),
+            zip(evaluation_results, base_prompts, base_prompts_sources),
             key=lambda x: x[0][0],  # sort by score
             reverse=True,  # best first
         )
-        top_prompts = [
-            prompt for _, prompt in sorted_results[: num_initial_prompts // 2]
-        ]
-        initial_population = top_prompts.copy()
-        prompt_sources = ["baseprompt" for _ in initial_population]
+        sorted_results = sorted_results[: num_initial_prompts // 2]
+        _, top_prompts, prompt_sources = zip(*sorted_results)
+        initial_population = list(top_prompts)
+        prompt_sources = list(prompt_sources)
 
         # fill up the rest with paraphrases of the top prompts
         promptindex_to_paraphrase = 0
