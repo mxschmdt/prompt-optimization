@@ -199,7 +199,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         prompt_source = (
                             "corrected"  # could also mean that user skipped the prompt
                             if False in [j.happy for j in judgements]
-                            else "generated"
+                            else "evolution"
                         )
                         evolved_prompt = self.add_prompt(
                             p_i,
@@ -554,6 +554,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 response,
             )
             # TODO use serialized messages as prompt or use previous evolution steps as history?
+            input(f"{len(evolutions_steps)}, \n{evolutions_steps}")
             judgement = self.judge_and_correct_step(
                 filled_prompt,
                 response,
