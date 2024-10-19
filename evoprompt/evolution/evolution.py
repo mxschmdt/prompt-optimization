@@ -290,7 +290,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             prompt1=prompt_1,
             prompt2=prompt_2,
         )
-        response, history, recent_turn, usage = self.evolution_model.create_completion(
+        response, _, recent_turn, usage = self.evolution_model.create_completion(
             system_message=SYSTEM_MESSAGE,
             prompt=filled_prompt,
             history=demo_messages if self.use_evolution_demo else None,
@@ -403,7 +403,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompt3=best_prompt_current_evolution,
             basic_prompt=prompts_current_evolution[current_iteration],
         )
-        response, history, recent_turn, usage = self.evolution_model.create_completion(
+        response, _, recent_turn, usage = self.evolution_model.create_completion(
             system_message=SYSTEM_MESSAGE,
             prompt=filled_prompt,
             history=demo_messages if self.use_evolution_demo else None,
@@ -511,7 +511,6 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         evolutions_steps = []
         # list (turns) of list (demonstrations)
         demos = [[]]
-        response: str = ""
         judgements: list[Judgement] = []
         usage: ModelUsage = ModelUsage()
         for idx, prompt in enumerate(self._get_prompt_template()):
@@ -573,11 +572,11 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 )
 
             # replace last message with corrected response
-            recent_turn[-1]["content"] = judgement.corrected_response
             response = judgement.corrected_response
 
             # update history with recent turn
             history += recent_turn
+            history.append(self.evolution_model._get_assistant_message(response))
 
         evolved_prompt = self.parse_response(response)
 

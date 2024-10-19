@@ -118,7 +118,6 @@ class LLMModel(ABC):
             use_randomness=use_randomness,
         )
 
-        messages.append(self._get_assistant_message(reponse))
         return reponse, None, messages, usage
 
     def build_demonstration_data(
@@ -438,7 +437,7 @@ class ChatModel:
         return (
             reponse,
             history,
-            messages + [self._get_assistant_message(reponse)],
+            messages,
             usage,
         )
 

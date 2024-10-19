@@ -47,11 +47,13 @@ class ResponseEditor(App):
         instruction: str,
         original_response: str,
         history: ChatMessages,
+        recent_turn: ChatMessages,
         judge_response: str,
     ):
         self.instruction = instruction
         self.response = original_response
         self.history = history
+        self.recent_turn = recent_turn
         self.judge_response = judge_response
         self.skip = False  # used to mark the prompt as skipped
         super().__init__()
@@ -64,11 +66,22 @@ class ResponseEditor(App):
                     Collapsible(
                         Static(message["content"]),
                         title=message["role"],
-                        collapsed=idx != len(self.history) - 1,
+                        collapsed=True,
                     )
-                    for idx, message in enumerate(self.history)
+                    for message in self.history
                 )
             )
+        yield ScrollableContainer(
+            *(
+                Collapsible(
+                    Static(message["content"]),
+                    title=message["role"],
+                    collapsed=False,
+                )
+                for message in self.recent_turn
+            )
+        )
+
         yield ScrollableContainer(
             Label(Panel(self.judge_response, title="Judge response")),
             Label(Rule(title="Response to edit"), expand=True),
@@ -408,7 +421,8 @@ class PromptOptimization:
         editor = ResponseEditor(
             instruction,
             response,
-            history[:-1] if history is not None else None,
+            history if history is not None else None,
+            recent_turn=recent_turn,
             judge_response=judgement_response,
         )
         editor.run()
