@@ -59,8 +59,9 @@ if __name__ == "__main__":
 
     if options.wandb_project is not None:
         # init wandb and weave tracing (with disabled call link printing)
-        weave_settings = UserSettings(disabled=False, print_call_link=False)
-        weave.init(project_name=options.wandb_project, settings=weave_settings)
+        # TODO weave recently had 500 errors quite often, so we disable it for now
+        # weave_settings = UserSettings(disabled=False, print_call_link=False)
+        # weave.init(project_name=options.wandb_project, settings=weave_settings)
         wandb.init(project=options.wandb_project, config=options.__dict__)
 
     # set up console logging and rnd
@@ -123,7 +124,6 @@ if __name__ == "__main__":
         population_size=10,
         task=task,
         evolution_model=evolution_model,
-        evaluation_model=evaluation_model,
         judge_model=judge_model,
         run_options=options.__dict__,
     )

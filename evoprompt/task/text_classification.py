@@ -38,7 +38,7 @@ class TextClassification(Task):
                     flags=re.IGNORECASE,
                 )
                 if matches:
-                    return matches[-1]
+                    return matches[0]
                 else:
                     return response
 

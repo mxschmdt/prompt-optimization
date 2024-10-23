@@ -4,7 +4,7 @@ import re
 from collections import OrderedDict
 from difflib import Differ
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, Optional, TypedDict
+from typing import Any, Optional
 
 import wandb
 from rich.panel import Panel
@@ -18,7 +18,13 @@ from tqdm import tqdm, trange
 
 from evoprompt.cli import argument_parser
 from evoprompt.models import ChatMessages, LLMModel
-from evoprompt.opt_types import ModelUsage, OptTypeEncoder, Prompt
+from evoprompt.opt_types import (
+    Judgement,
+    ModelUsage,
+    OptTypeEncoder,
+    Prompt,
+    PromptMeta,
+)
 from evoprompt.task import Task
 from evoprompt.utils import initialize_run_directory, log_calls
 
@@ -26,21 +32,6 @@ logger = logging.getLogger(__name__)
 
 
 PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write a response that paraphrases the instruction. Only output the paraphrased instruction bracketed in <prompt> and </prompt>."""
-
-PromptSource = Literal["baseprompt", "paraphrase", "evolution", "corrected"]
-
-
-class Judgement(NamedTuple):
-    original_response: str
-    corrected_response: str
-    happy: bool | None
-    skip: bool
-
-
-class PromptMeta(TypedDict):
-    gen: int
-    source: PromptSource
-    judgements: list[Judgement]
 
 
 class ResponseEditor(App):
@@ -56,27 +47,41 @@ class ResponseEditor(App):
         instruction: str,
         original_response: str,
         history: ChatMessages,
+        recent_turn: ChatMessages,
         judge_response: str,
     ):
         self.instruction = instruction
         self.response = original_response
         self.history = history
+        self.recent_turn = recent_turn
         self.judge_response = judge_response
         self.skip = False  # used to mark the prompt as skipped
         super().__init__()
 
     def compose(self) -> ComposeResult:
         self.text_area = TextArea.code_editor(self.response, soft_wrap=True)
+        if self.history is not None:
+            yield ScrollableContainer(
+                *(
+                    Collapsible(
+                        Static(message["content"]),
+                        title=message["role"],
+                        collapsed=True,
+                    )
+                    for message in self.history
+                )
+            )
         yield ScrollableContainer(
             *(
                 Collapsible(
                     Static(message["content"]),
                     title=message["role"],
-                    collapsed=idx != len(self.history) - 1,
+                    collapsed=False,
                 )
-                for idx, message in enumerate(self.history)
+                for message in self.recent_turn
             )
         )
+
         yield ScrollableContainer(
             Label(Panel(self.judge_response, title="Judge response")),
             Label(Rule(title="Response to edit"), expand=True),
@@ -153,13 +158,11 @@ class PromptOptimization:
         *,
         task: Task,
         evolution_model: LLMModel,
-        evaluation_model: LLMModel,
         judge_model: LLMModel | None,
         run_options: dict[str, Any] = {},
     ) -> None:
         self.task = task
         self.evolution_model = evolution_model
-        self.evaluation_model = evaluation_model
         self.judge_model = judge_model
         self.run_options = run_options
 
@@ -174,8 +177,8 @@ class PromptOptimization:
         return self.task.evaluate_validation(prompt, parent_histories)
 
     def get_initial_prompts(self, num_initial_prompts: int, debug: bool = False):
-        # this implements the para_topk algorothm from https://github.com/beeevita/EvoPrompt
-        base_prompts = self.task.base_prompts
+        # this implements the para_topk algorithm from https://github.com/beeevita/EvoPrompt
+        base_prompts, base_prompts_sources = self.task.base_prompts
         if debug:
             base_prompts = base_prompts[:2]
 
@@ -188,15 +191,14 @@ class PromptOptimization:
 
         # take at most half of the best prompts
         sorted_results = sorted(
-            zip(evaluation_results, base_prompts),
+            zip(evaluation_results, base_prompts, base_prompts_sources),
             key=lambda x: x[0][0],  # sort by score
             reverse=True,  # best first
         )
-        top_prompts = [
-            prompt for _, prompt in sorted_results[: num_initial_prompts // 2]
-        ]
-        initial_population = top_prompts.copy()
-        prompt_sources = ["baseprompt" for _ in initial_population]
+        sorted_results = sorted_results[: num_initial_prompts // 2]
+        _, top_prompts, prompt_sources = zip(*sorted_results)
+        initial_population = list(top_prompts)
+        prompt_sources = list(prompt_sources)
 
         # fill up the rest with paraphrases of the top prompts
         promptindex_to_paraphrase = 0
@@ -349,7 +351,7 @@ class PromptOptimization:
         self,
         instruction: str,
         response: str,
-        history: ChatMessages,
+        history: ChatMessages | None,
         recent_turn: ChatMessages,
     ) -> Judgement:
         # TODO potentially move to separate class wrapping the judge model and related functionality
@@ -359,27 +361,37 @@ class PromptOptimization:
         # judge the actual response
 
         # concatenate all user and assistant messages to provide context
-        history_str = "\n".join(
-            message["content"]
-            for message in history
-            if message["role"] in ["user", "assistant"]
-        )
-        # TODO What if the history does not exist (is empty), i.e., for the first step in de-cot?
-        prompt = (
-            f"Context: {history_str}\nInstruction: {instruction}\nResponse: {response}"
-        )
-        system_message = (
-            "You are acting as a judge. Please read the context, the instruction and the response "
-            "and decide if the response follows the instruction. "
-            "If it does, answer 'good'. If it does not, answer 'bad'. "
-            "Wrap the answer with tags <judgement> and </judgement>. "
-            "Please also add an explanation for your judgement."
-        )
+        # if there is no history, only show instruction and response
+        if history:
+            history_str = "\n".join(
+                message["content"]
+                for message in history
+                if message["role"] in ["user", "assistant"]
+            )
+            prompt = f"Context:\n{history_str}\n\nInstruction:\n{instruction}\n\nResponse:\n{response}"
+            system_message = (
+                "You are acting as a judge. Please read the context, the instruction and the response "
+                "and decide if the response follows the instruction. "
+                "If it does, answer 'good'. If it does not, answer 'bad'. "
+                "Wrap the answer with tags <judgement> and </judgement>. "
+                "Please also add an explanation for your judgement."
+            )
+        else:
+            prompt = f"Instruction:\n{instruction}\n\nResponse:\n{response}"
+            system_message = (
+                "You are acting as a judge. Please read the instruction and the response "
+                "and decide if the response follows the instruction. "
+                "If it does, answer 'good'. If it does not, answer 'bad'. "
+                "Wrap the answer with tags <judgement> and </judgement>. "
+                "Please also add an explanation for your judgement."
+            )
+
         # input(f"System message:\n{system_message}\n\nPrompt:\n{prompt}\n")
         judgement_response, _, _, _ = self.judge_model.create_completion(
             system_message=system_message,
             prompt=prompt,
         )
+        # input(f"Judgement response:\n{judgement_response}\n")
         matches = re.findall(
             # regex that matches `good` and `bad` between <judgement> and </judgement> where additional characters can be present, e.g., whitespace
             r"<judgement>.*(good|bad).*</judgement>",
@@ -409,7 +421,8 @@ class PromptOptimization:
         editor = ResponseEditor(
             instruction,
             response,
-            history[:-1],
+            history if history is not None else None,
+            recent_turn=recent_turn,
             judge_response=judgement_response,
         )
         editor.run()
@@ -420,13 +433,12 @@ class PromptOptimization:
             delta = Differ().compare(
                 response.splitlines(), editor.modified_response.splitlines()
             )
+            delta = [
+                line for line in delta if line.startswith("+") or line.startswith("-")
+            ]
             logger.info(
-                "User corrected prompt (delta):\n%s",
-                "\n".join(
-                    line
-                    for line in delta
-                    if line.startswith("+") or line.startswith("-")
-                ),
+                "User corrected prompt (delta):%s",
+                ("\n" + "\n".join(delta)) if delta else " No changes",
                 # "User corrected prompt:\n'%s'\n -> \n'%s'",
                 # response,
                 # editor.modified_response,

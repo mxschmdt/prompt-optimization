@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass, field, is_dataclass
+from typing import Literal, NamedTuple, TypedDict
 from uuid import uuid4
 
 
@@ -23,6 +24,29 @@ class ModelUsage:
             completion_tokens=self.completion_tokens - other.completion_tokens,
             total_tokens=self.total_tokens - other.total_tokens,
         )
+
+
+PromptSource = Literal[
+    "baseprompt",
+    "baseprompt_file",
+    "baseprompt_gen",
+    "paraphrase",
+    "evolution",
+    "corrected",
+]
+
+
+class Judgement(NamedTuple):
+    original_response: str
+    corrected_response: str
+    happy: bool | None
+    skip: bool
+
+
+class PromptMeta(TypedDict):
+    gen: int
+    source: PromptSource
+    judgements: list[Judgement]
 
 
 @dataclass(frozen=True)
