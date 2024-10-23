@@ -411,7 +411,7 @@ class Task(metaclass=ABCMeta):
         system_message, prompt_for_datum = self.build_prompt_input(
             datum, instruction, use_prediction_prefix=self.force_task_prediction_prefix
         )
-        logger.debug(f"Prompt for datum:\n{prompt_for_datum}")
+        logger.debug(f"==== Task Prediction ====\nSystem message:\n\t{system_message}\nPrompt for datum:\n\t{prompt_for_datum}\nHistory:\n\t{history}")
         response, _, _, usage = self.model.create_completion(
             system_message=system_message,
             messages=prompt_for_datum,
