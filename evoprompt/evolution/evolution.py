@@ -1,12 +1,12 @@
-from collections.abc import Iterable
 import logging
 import re
 from abc import ABCMeta, abstractmethod
+from collections.abc import Iterable
 from typing import Any
 
-from tqdm import trange
 import wandb
 import weave
+from tqdm import trange
 
 from evoprompt.evolution.template_de import (
     DE_DEMONSTRATION_DATA_CLS,
