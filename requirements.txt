@@ -7,6 +7,7 @@ datasets>=2.20
 evaluate
 tqdm
 graphviz
+fastapi
 python-dotenv
 openai
 py7zr

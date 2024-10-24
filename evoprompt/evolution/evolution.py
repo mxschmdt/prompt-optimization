@@ -1,12 +1,12 @@
-from collections.abc import Iterable
 import logging
 import re
 from abc import ABCMeta, abstractmethod
+from collections.abc import Iterable
 from typing import Any
 
-from tqdm import trange
 import wandb
 import weave
+from tqdm import trange
 
 from evoprompt.evolution.template_de import (
     DE_DEMONSTRATION_DATA_CLS,
@@ -111,7 +111,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         # TODO another option would be to select the first match that is not equal to " and " (which is part of the instruction and usually repeated in the response)
         matches = re.findall(
             # regex that matches any characters between last pair of `start_token` and `end_token`, and optionally allow missing `end_token`
-            rf"{start_token}(?!.*{start_token})(?:(.*){end_token}{"|(.*)" if allow_missing_end_token else ""})",
+            rf"{start_token}(?!.*{start_token})(?:(.*){end_token}{'|(.*)' if allow_missing_end_token else ''})",
             response,
             flags=(re.IGNORECASE | re.DOTALL),
         )
@@ -553,7 +553,6 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 response,
             )
             # TODO use serialized messages as prompt or use previous evolution steps as history?
-            input(f"{len(evolutions_steps)}, \n{evolutions_steps}")
             judgement = self.judge_and_correct_step(
                 filled_prompt,
                 response,

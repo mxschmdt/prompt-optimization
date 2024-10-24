@@ -492,5 +492,5 @@ class Task(metaclass=ABCMeta):
 
     @property
     @abstractmethod
-    def base_prompts(self) -> tuple[list[str], list[PromptSource]]: 
+    def base_prompts(self) -> tuple[list[str], list[PromptSource]]:
         return [], []

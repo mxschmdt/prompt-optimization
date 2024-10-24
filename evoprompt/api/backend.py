@@ -63,7 +63,7 @@ class MultiProcessOptimizer:
             population_size=10,
             task=task,
             evolution_model=evolution_model,
-            evaluation_model=evaluation_model,
+            judge_model=evolution_model,
             run_options=self.options.__dict__,
         )
 
@@ -76,7 +76,7 @@ class MultiProcessOptimizer:
         if self._evolution_model is not None:
             raise Exception("Evolution model has already been initialized.")
 
-        self._evolution_model = Llama(self.options)
+        self._evolution_model = Llama()
 
         if self._evaluation_model is not None:
             raise Exception("Evaluation model has already been initialized.")
