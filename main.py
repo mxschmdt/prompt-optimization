@@ -102,14 +102,15 @@ if __name__ == "__main__":
         logger.info(f"Using {options.judge_engine} as the judge engine")
 
     # set up evaluation model
-    # NOTE currenty we always stick to Llama (Llama or LlamaChat depending on evolution engine) as evaluation engine
-    # TODO allow to set separate engine and model for evaluation?
-    if isinstance(evolution_model, (Llama, LlamaChat, HfChat)):
-        evaluation_model_name = evolution_model.__class__.__name__.lower()
-    elif judge_model is not None and isinstance(judge_model, (Llama, LlamaChat)):
-        evaluation_model_name = judge_model.__class__.__name__.lower()
+    if options.evaluation_engine is not None:
+        evaluation_model_name = options.evaluation_engine
     else:
-        evaluation_model_name = "llamachat"
+        if isinstance(evolution_model, (Llama, LlamaChat, HfChat)):
+            evaluation_model_name = evolution_model.__class__.__name__.lower()
+        elif judge_model is not None and isinstance(judge_model, (Llama, LlamaChat)):
+            evaluation_model_name = judge_model.__class__.__name__.lower()
+        else:
+            evaluation_model_name = "llamachat"
     evaluation_model = LLMModel.get_model(name=evaluation_model_name, **vars(options))
     logger.info(f"Using {evaluation_model_name} as the evaluation engine")
 

@@ -6,7 +6,6 @@ from difflib import Differ
 from pathlib import Path
 from typing import Any, Optional
 
-import wandb
 from rich.panel import Panel
 from rich.rule import Rule
 from tabulate import tabulate
@@ -16,6 +15,7 @@ from textual.containers import ScrollableContainer
 from textual.widgets import Collapsible, Footer, Label, Static, TextArea
 from tqdm import tqdm, trange
 
+import wandb
 from evoprompt.cli import argument_parser
 from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import (
@@ -464,6 +464,12 @@ def load_snapshot(path: Path):
 
 
 argument_group = argument_parser.add_argument_group("Optimization arguments")
+argument_group.add_argument(
+    "--evaluation-engine",
+    type=str,
+    choices=LLMModel.registered_models.keys(),
+    required=False,
+)
 argument_group.add_argument(
     "--evolution-engine",
     type=str,

@@ -564,6 +564,11 @@ class HfChat(ChatModel, LLMModel):
         else:
             model_call_kwargs["do_sample"] = False
 
+        if "max_tokens" in model_call_kwargs:
+            model_call_kwargs["max_completion_tokens"] = model_call_kwargs.pop(
+                "max_tokens"
+            )
+
         # input(
         #     f"The input for the model will look like this:\n'{self.pipeline.tokenizer.apply_chat_template(model_call_kwargs["text_inputs"], tokenize=False, add_generation_prompt=True)}'"
         # )
@@ -645,6 +650,7 @@ class OpenAIChat(ChatModel, LLMModel):
         self,
         messages: ChatMessages,
         *,
+        grammar: None = None,
         use_cache: bool,
         stop: str | None,
         max_tokens: int | None,
@@ -656,7 +662,7 @@ class OpenAIChat(ChatModel, LLMModel):
             "model": self.model_name,
             "messages": messages,
             "stop": stop,
-            "max_completion_tokens": max_tokens if max_tokens is not None else 1024,
+            "max_tokens": max_tokens if max_tokens is not None else 1024,
         }
         if use_randomness:
             if temperature is None:
