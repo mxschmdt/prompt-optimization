@@ -1,7 +1,5 @@
-from collections.abc import Iterable
 import hashlib
 import inspect
-from itertools import zip_longest
 import json
 import logging
 import random
@@ -10,14 +8,16 @@ import time
 import warnings
 from abc import ABC, abstractmethod
 from argparse import ArgumentParser
+from collections.abc import Iterable
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Callable, ClassVar
 
 import llama_cpp
-from llama_cpp.llama_chat_format import format_llama3
 import openai
 import weave
 from diskcache import Cache
+from llama_cpp.llama_chat_format import format_llama3
 
 from evoprompt.cli import argument_parser
 from evoprompt.opt_types import ModelUsage

@@ -2,11 +2,11 @@ import logging
 import os
 from typing import Any
 
-from dotenv import load_dotenv
-import wandb
 import weave
+from dotenv import load_dotenv
 from weave.trace.settings import UserSettings
 
+import wandb
 from evoprompt.cli import argument_parser
 from evoprompt.evolution import get_optimizer_class
 from evoprompt.models import HfChat, Llama, LlamaChat, LLMModel
@@ -62,7 +62,11 @@ if __name__ == "__main__":
         # TODO weave recently had 500 errors quite often, so we disable it for now
         # weave_settings = UserSettings(disabled=False, print_call_link=False)
         # weave.init(project_name=options.wandb_project, settings=weave_settings)
-        wandb.init(project=options.wandb_project, config=options.__dict__)
+        wandb.init(
+            entity="prompt-optimization",
+            project=options.wandb_project,
+            config=options.__dict__,
+        )
 
     # set up console logging and rnd
     setup_console_logger(verbosity_level=options.verbose)
