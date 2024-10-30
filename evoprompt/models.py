@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from argparse import ArgumentParser
 from collections.abc import Iterable
 from itertools import zip_longest
+from math import prod
 from pathlib import Path
 from typing import Any, Callable, ClassVar
 
@@ -498,6 +499,26 @@ class HfChat(ChatModel, LLMModel):
         import torch
         import transformers
 
+        class UsageGenerationPipeline(transformers.TextGenerationPipeline):
+            pass
+
+            def run_single(
+                self, inputs, preprocess_params, forward_params, postprocess_params
+            ):
+                model_inputs = self.preprocess(inputs, **preprocess_params)
+                model_outputs = self.forward(model_inputs, **forward_params)
+                outputs = self.postprocess(model_outputs, **postprocess_params)
+                input_usage = prod(model_outputs["input_ids"].shape)
+                output_usage = prod(model_outputs["generated_sequence"].shape)
+                usage = ModelUsage(
+                    input_usage, output_usage, input_usage + output_usage
+                )
+                return outputs, usage
+
+        transformers.pipelines.SUPPORTED_TASKS["text-generation"][
+            "impl"
+        ] = UsageGenerationPipeline
+
         self._model_name = model
 
         # we collect all arguments to make sure they are passed to the super constructor
@@ -572,14 +593,13 @@ class HfChat(ChatModel, LLMModel):
         # input(
         #     f"The input for the model will look like this:\n'{self.pipeline.tokenizer.apply_chat_template(model_call_kwargs["text_inputs"], tokenize=False, add_generation_prompt=True)}'"
         # )
-        response = self._call_model(
+        response, usage = self._call_model(
             self.pipeline,
             use_cache=use_cache,
             **model_call_kwargs,
         )
         response_text = response[0]["generated_text"][-1]["content"]
-        # no usage supported by HF pipeline; TODO manually compute usage?
-        usage = ModelUsage()
+
         return response_text, usage
 
     @property

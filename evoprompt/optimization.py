@@ -243,6 +243,7 @@ class PromptOptimization:
                     # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
                     f"validation/{self.task.metric_name}": prompt.score,
                     "validation/score": prompt.score,
+                    "generation": gen,
                 },
             )
 
