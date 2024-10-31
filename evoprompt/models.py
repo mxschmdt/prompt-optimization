@@ -509,10 +509,9 @@ class HfChat(ChatModel, LLMModel):
                 model_outputs = self.forward(model_inputs, **forward_params)
                 outputs = self.postprocess(model_outputs, **postprocess_params)
                 input_usage = prod(model_outputs["input_ids"].shape)
-                output_usage = prod(model_outputs["generated_sequence"].shape)
-                usage = ModelUsage(
-                    input_usage, output_usage, input_usage + output_usage
-                )
+                total_usage = prod(model_outputs["generated_sequence"].shape)
+                output_usage = total_usage - input_usage
+                usage = ModelUsage(input_usage, output_usage, total_usage)
                 return outputs, usage
 
         transformers.pipelines.SUPPORTED_TASKS["text-generation"][
