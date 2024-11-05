@@ -73,6 +73,9 @@ class LLMModel(ABC):
         self.cache_kwargs["ignore_cache_kwargs"] = ignore_cache_kwargs
 
         self.max_tokens = kwargs.get("max_tokens", None)
+        if self.max_tokens is None:
+            # we set a default value since some models have a really low limit
+            self.max_tokens = 1024
 
         # set up caching for model calls
         self._call_model_cached = None
@@ -103,6 +106,7 @@ class LLMModel(ABC):
         stop: str | None = None,
         use_randomness: bool = False,
         temperature: float | None = None,
+        max_tokens: int | None = None,
         **kwargs,
     ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
         raise NotImplementedError("Non-chat models are currently not supported")
@@ -115,7 +119,7 @@ class LLMModel(ABC):
             grammar=grammar,
             stop=stop,
             use_cache=use_cache,
-            max_tokens=self.max_tokens,
+            max_tokens=max_tokens,
             use_randomness=use_randomness,
         )
 
@@ -327,7 +331,7 @@ class Llama(LLMModel):
             "prompt": prompt,
             "grammar": grammar,
             "stop": stop,
-            "max_tokens": max_tokens,
+            "max_tokens": max_tokens if max_tokens is not None else self.max_tokens,
         }
         if use_randomness:
             if temperature is None:
@@ -407,6 +411,7 @@ class ChatModel:
         history: ChatMessages | None = None,
         use_randomness: bool = False,
         temperature: float | None = None,
+        max_tokens: int | None = None,
         **kwargs,
     ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
         if messages is None:
@@ -430,7 +435,7 @@ class ChatModel:
             grammar=grammar,
             stop=stop,
             use_cache=use_cache,
-            max_tokens=self.max_tokens,
+            max_tokens=max_tokens,
             use_randomness=use_randomness,
             temperature=temperature,
         )
@@ -450,11 +455,11 @@ class LlamaChat(ChatModel, Llama):
         self,
         messages: ChatMessages,
         *,
-        use_cache: bool,
+        use_cache: bool = False,
         grammar: llama_cpp.LlamaGrammar | None = None,
-        stop: str | None,
-        max_tokens: int | None,
-        use_randomness: bool,
+        stop: str | None = None,
+        max_tokens: int | None = None,
+        use_randomness: bool = False,
         temperature: float | None = None,
     ):
         # input(
@@ -465,7 +470,7 @@ class LlamaChat(ChatModel, Llama):
             "messages": messages,
             "grammar": grammar,
             "stop": stop,
-            "max_tokens": max_tokens,
+            "max_tokens": max_tokens if max_tokens is not None else self.max_tokens,
         }
         if use_randomness:
             if temperature is None:
@@ -560,19 +565,18 @@ class HfChat(ChatModel, LLMModel):
         self,
         messages: ChatMessages,
         *,
-        use_cache: bool,
-        stop: str | None,
-        max_tokens: int | None,
-        use_randomness: bool,
+        use_cache: bool = False,
+        grammar: llama_cpp.LlamaGrammar | None = None,
+        stop: str | None = None,
+        max_tokens: int | None = None,
+        use_randomness: bool = False,
         temperature: float | None = None,
-        **kwargs,
     ):
         # setup kwargs for model call
         model_call_kwargs = {
             "text_inputs": messages,
             "stop": stop,
-            # "max_length": max_tokens if max_tokens is not None else 16384,
-            "max_new_tokens": 1000,
+            "max_new_tokens": max_tokens if max_tokens is not None else self.max_tokens,
         }
         if use_randomness:
             if temperature is None:
@@ -583,11 +587,6 @@ class HfChat(ChatModel, LLMModel):
             model_call_kwargs["do_sample"] = True
         else:
             model_call_kwargs["do_sample"] = False
-
-        if "max_tokens" in model_call_kwargs:
-            model_call_kwargs["max_completion_tokens"] = model_call_kwargs.pop(
-                "max_tokens"
-            )
 
         # input(
         #     f"The input for the model will look like this:\n'{self.pipeline.tokenizer.apply_chat_template(model_call_kwargs["text_inputs"], tokenize=False, add_generation_prompt=True)}'"
@@ -669,11 +668,11 @@ class OpenAIChat(ChatModel, LLMModel):
         self,
         messages: ChatMessages,
         *,
-        grammar: None = None,
-        use_cache: bool,
-        stop: str | None,
-        max_tokens: int | None,
-        use_randomness: bool,
+        use_cache: bool = False,
+        grammar: llama_cpp.LlamaGrammar | None = None,
+        stop: str | None = None,
+        max_tokens: int | None = None,
+        use_randomness: bool = False,
         temperature: float | None = None,
     ):
         # setup kwargs for model call
@@ -681,7 +680,7 @@ class OpenAIChat(ChatModel, LLMModel):
             "model": self.model_name,
             "messages": messages,
             "stop": stop,
-            "max_tokens": max_tokens if max_tokens is not None else 1024,
+            "max_tokens": max_tokens if max_tokens is not None else self.max_tokens,
         }
         if use_randomness:
             if temperature is None:
