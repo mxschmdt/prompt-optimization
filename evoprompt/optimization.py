@@ -498,6 +498,6 @@ argument_group.add_argument(
 argument_parser.add_argument(
     "--judge-action",
     type=str,
-    choices=["skip", "correct"],
+    choices=["skip", "correct", "none"],
     help="The action to take when a prompt is judged as bad",
 )
