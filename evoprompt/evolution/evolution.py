@@ -248,7 +248,10 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     self.save_snapshot()
                 # Line 6: Update based on the evaluation scores
                 # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
-                new_population = self.update(new_evolutions, prompts_current_evolution)
+                new_population = self.update(
+                    new_evolutions=new_evolutions,
+                    prompts_current_evolution=prompts_current_evolution,
+                )
 
                 # log metrics to wandb
                 self.log_iteration(t, new_population)
@@ -498,7 +501,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
     @log_calls("Performing update for DE")
     def update(
-        self, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
+        self, *, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
     ):
         # for DE we keep the evolved prompt if it is better than the basic prompt, and use the basic prompt otherwise
         assert len(prompts_current_evolution) == len(new_evolutions)
