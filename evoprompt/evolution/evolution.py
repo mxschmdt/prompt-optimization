@@ -178,9 +178,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         if wandb.run is not None:
             wandb.log({"generation_tries": generation_tries})
 
-    def log_bad_prompt_ratio(self, ratio: float):
+    def log_bad_generation_ratio(self, ratio: float):
         if wandb.run is not None:
-            wandb.log({"bad_prompt_ratio": ratio})
+            wandb.log({"log_bad_generation_ratio": ratio})
 
     @weave.op()
     def run(self, num_iterations: int, debug: bool = False) -> None:
@@ -614,7 +614,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             evolutions_steps.append(
                 self.evolution_model._get_assistant_message(response)
             )
-        self.log_bad_prompt_ratio(num_bad / (idx + 1))
+        self.log_bad_generation_ratio(num_bad / (idx + 1))
 
         evolved_prompt = self.parse_response(response)
 
