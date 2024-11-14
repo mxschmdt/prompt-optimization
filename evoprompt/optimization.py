@@ -167,7 +167,7 @@ class PromptOptimization:
         self.judge_model = judge_model
         self.run_options = run_options
 
-        self.judge_action = run_options.get("judge_action", None)
+        self.judge_action = run_options.get("judge_action", "none")
 
     def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
         parent_histories = (
@@ -417,7 +417,7 @@ class PromptOptimization:
     ) -> JudgeResolution:
         # TODO add statistics
         match self.judge_action:
-            case None | "none":
+            case "none":
                 # do nothing, e.g., to register bad responses for later analysis
                 return JudgeResolution(response, None, skip=False)
             case "skip":
@@ -499,5 +499,6 @@ argument_parser.add_argument(
     "--judge-action",
     type=str,
     choices=["skip", "correct", "none"],
+    default="none",
     help="The action to take when a prompt is judged as bad",
 )
