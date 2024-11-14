@@ -413,7 +413,9 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         num_bad = 1 if judgement in (Judgement.BAD, Judgement.FAIL) else 0
         self.num_total_bad_generations += num_bad
         self.log_count_bad_generations(self.num_total_bad_generations)
-        self.log_num_bad_generations_per_evolution(num_bad, 1)
+        self.log_num_bad_generations_per_evolution(
+            num_bad_generations=num_bad, num_generations=1
+        )
 
         response = (
             resolution.corrected_response
@@ -521,7 +523,9 @@ class DifferentialEvolution(EvolutionAlgorithm):
         num_bad = 1 if judgement in (Judgement.BAD, Judgement.FAIL) else 0
         self.num_total_bad_generations += num_bad
         self.log_count_bad_generations(self.num_total_bad_generations)
-        self.log_num_bad_generations_per_evolution(num_bad, 1)
+        self.log_num_bad_generations_per_evolution(
+            num_bad_generations=num_bad, num_generations=1
+        )
 
         response = (
             resolution.corrected_response
@@ -663,7 +667,9 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         # statistics on bad generations
         self.num_total_bad_generations += num_bad
         self.log_count_bad_generations(self.num_total_bad_generations)
-        self.log_num_bad_generations_per_evolution(num_bad, idx + 1)
+        self.log_num_bad_generations_per_evolution(
+            num_bad_generations=num_bad, num_generations=idx + 1
+        )
 
         evolved_prompt = self.parse_response(response)
 
