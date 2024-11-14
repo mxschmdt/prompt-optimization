@@ -30,5 +30,6 @@ argument_parser.add_argument(
 argument_parser.add_argument(
     "--max-generation-tries",
     type=int,
+    default=1,
     help="The number of generations to try if judged as bad",
 )

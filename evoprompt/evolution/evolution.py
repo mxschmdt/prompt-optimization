@@ -63,9 +63,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         self.use_evolution_demo = run_options.get("use_evolution_demo", False)
 
         self.population_size = population_size
-        self.max_generation_tries = run_options.get("max_generation_tries", None)
-        if self.max_generation_tries is None:
-            self.max_generation_tries = 1
+        self.max_generation_tries = run_options.get("max_generation_tries", 1)
         self.num_total_bad_generations = 0
 
     @log_calls("Performing selection")
