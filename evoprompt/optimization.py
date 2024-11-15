@@ -354,11 +354,10 @@ class PromptOptimization:
         instruction: str,
         response: str,
         history: ChatMessages | None,
-    ) -> Judgement:
+    ) -> tuple[str | None, Judgement]:
         # TODO potentially move to separate class wrapping the judge model and related functionality
         if self.judge_model is None:
-            return Judgement.NONE
-            return Judgement(response, response, happy=None, skip=False)
+            return None, Judgement.NONE
 
         # judge the actual response
 
