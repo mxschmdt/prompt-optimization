@@ -138,7 +138,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
     def update(self, *args, **kwargs):
         pass
 
-    def log_iteration(self, iteration: int, prompts: list[Prompt]):
+    def log_iteration(self, iteration: int, prompts: list[Prompt], num_failed_automatic_evolutions: int):
         if wandb.run is not None:
             best_prompt = max(prompts, key=lambda prompt: prompt.score)
             prompt_score_avg = sum(p.score for p in prompts) / len(prompts)
@@ -147,6 +147,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     "validation/best_prompt": best_prompt.score,
                     "validation/avg_prompt": prompt_score_avg,
                     "iteration": iteration,
+                    "num_failed_automatic_evolutions": num_failed_automatic_evolutions,
                 },
             )
 
@@ -214,7 +215,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
         self.init_run(self.population_size, num_iterations, debug=debug)
         # log metrics to wandb
-        self.log_iteration(0, self.P[0])
+        self.log_iteration(0, self.P[0], 0)
 
         with weave.attributes({"run_name": self.run_name}):
 
@@ -227,7 +228,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 prompts_current_evolution = self.P[t - 1]
 
                 new_evolutions = []
-
+                num_failed_automatic_evolutions = 0
                 for i in trange(self.population_size, desc="updates", leave=False):
                     # for both GA and DE we start with two parent prompts
                     pr1, pr2 = self.select(self.P[t - 1])
@@ -248,11 +249,15 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
                     # If a prompt is None, it means that the prompt was skipped
                     if evolved_prompt is not None:
+                        automatic_prompt_evolution_failed = {Judgement.BAD, Judgement.FAIL} & set(judgements)
                         prompt_source = (
                             "corrected"  # could also mean that user skipped the prompt
-                            if {Judgement.BAD, Judgement.FAIL} & set(judgements)
+                            if automatic_prompt_evolution_failed
                             else "evolution"
                         )
+                        if automatic_prompt_evolution_failed:
+                            num_failed_automatic_evolutions += 1
+
                         evolved_prompt = self.add_prompt(
                             evolved_prompt,
                             parents=(pr1, pr2),
@@ -268,6 +273,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         new_evolutions.append(evolved_prompt)
                     else:
                         new_evolutions.append(None)
+                        num_failed_automatic_evolutions += 1
                     self.save_snapshot()
                 # Line 6: Update based on the evaluation scores
                 # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
@@ -277,7 +283,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 )
 
                 # log metrics to wandb
-                self.log_iteration(t, new_population)
+                self.log_iteration(t, new_population, num_failed_automatic_evolutions)
 
                 # store new generation
                 self.P.append(new_population)
