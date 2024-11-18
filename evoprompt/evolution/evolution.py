@@ -137,7 +137,12 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
     def update(self, *args, **kwargs):
         pass
 
-    def log_iteration(self, iteration: int, prompts: list[Prompt], num_failed_automatic_evolutions: int):
+    def log_iteration(
+        self,
+        iteration: int,
+        prompts: list[Prompt],
+        num_failed_automatic_evolutions: int,
+    ):
         if wandb.run is not None:
             best_prompt = max(prompts, key=lambda prompt: prompt.score)
             prompt_score_avg = sum(p.score for p in prompts) / len(prompts)
@@ -248,7 +253,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
                     # If a prompt is None, it means that the prompt was skipped
                     if evolved_prompt is not None:
-                        automatic_prompt_evolution_failed = {Judgement.BAD, Judgement.FAIL} & set(judgements)
+                        automatic_prompt_evolution_failed = bool(
+                            {Judgement.BAD, Judgement.FAIL} & set(judgements)
+                        )
                         prompt_source = (
                             "corrected"  # could also mean that user skipped the prompt
                             if automatic_prompt_evolution_failed
