@@ -167,7 +167,7 @@ class PromptOptimization:
         self.judge_model = judge_model
         self.run_options = run_options
 
-        self.judge_action = run_options.get("judge_action")
+        self.judge_action = run_options["judge_action"]
 
     def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
         parent_histories = (
