@@ -19,6 +19,7 @@ import wandb
 from evoprompt.cli import argument_parser
 from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import (
+    JudgeResolution,
     Judgement,
     ModelUsage,
     OptTypeEncoder,
@@ -166,7 +167,7 @@ class PromptOptimization:
         self.judge_model = judge_model
         self.run_options = run_options
 
-        self.skip_bad_evolutions = run_options.get("skip_bad_evolutions", False)
+        self.judge_action = run_options["judge_action"]
 
     def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
         parent_histories = (
@@ -225,7 +226,13 @@ class PromptOptimization:
 
         return initial_population, prompt_sources
 
-    def log_prompt(self, prompt: Prompt, gen: int | None = None, i: int | None = None):
+    def log_prompt(
+        self,
+        prompt: Prompt,
+        *,
+        generation: int | None = None,
+        update_step: int | None = None,
+    ):
         if wandb.run is not None:
             wandb.log(
                 {
@@ -243,7 +250,8 @@ class PromptOptimization:
                     # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
                     f"validation/{self.task.metric_name}": prompt.score,
                     "validation/score": prompt.score,
-                    "generation": gen,
+                    "generation": generation,
+                    "update_step": update_step,
                 },
             )
 
@@ -316,7 +324,7 @@ class PromptOptimization:
 
         # log initial population
         for i, prompt in enumerate(self.P[0]):
-            self.log_prompt(prompt, 0, i)
+            self.log_prompt(prompt, generation=0, update_step=i)
 
         self.save_snapshot()
 
@@ -348,16 +356,15 @@ class PromptOptimization:
                 cls=OptTypeEncoder,
             )
 
-    def judge_and_correct_step(
+    def judge_response(
         self,
         instruction: str,
         response: str,
         history: ChatMessages | None,
-        recent_turn: ChatMessages,
-    ) -> Judgement:
+    ) -> tuple[str | None, Judgement]:
         # TODO potentially move to separate class wrapping the judge model and related functionality
         if self.judge_model is None:
-            return Judgement(response, response, happy=None, skip=False)
+            return None, Judgement.NONE
 
         # judge the actual response
 
@@ -387,67 +394,78 @@ class PromptOptimization:
                 "Please also add an explanation for your judgement."
             )
 
-        # input(f"System message:\n{system_message}\n\nPrompt:\n{prompt}\n")
-        judgement_response, _, _, _ = self.judge_model.create_completion(
+        judge_response, _, _, _ = self.judge_model.create_completion(
             system_message=system_message,
             prompt=prompt,
         )
-        # input(f"Judgement response:\n{judgement_response}\n")
         matches = re.findall(
             # regex that matches `good` and `bad` between <judgement> and </judgement> where additional characters can be present, e.g., whitespace
             r"<judgement>.*(good|bad).*</judgement>",
-            judgement_response,
+            judge_response,
             flags=(re.IGNORECASE),
         )
 
         # parse the judgement response
-        if matches:
-            judge_happy = True if matches[0].lower() == "good" else False
-        else:
-            judge_happy = None
+        judgement = Judgement(matches[0].lower()) if matches else Judgement.FAIL
         logger.info(
-            f"{self.judge_model.__class__.__name__} judged the response as {'good' if judge_happy else 'bad'}"
+            f"{self.judge_model.__class__.__name__} judged the response as {judgement.value}"
         )
 
-        if judge_happy:
-            return Judgement(response, response, happy=True, skip=False)
+        return judge_response, judgement
 
-        if self.skip_bad_evolutions:
-            # skip samples judged as bad
-            logger.info(f"Prompt judged as bad, skipping.")
-            return Judgement(response, response, happy=False, skip=True)
+    def resolve_bad_response(
+        self,
+        instruction: Prompt,
+        response: str,
+        history: ChatMessages | None,
+        recent_turn: ChatMessages | None,
+        judge_response: str,
+    ) -> JudgeResolution:
+        # TODO add statistics
+        match self.judge_action:
+            case "none":
+                # do nothing, e.g., to register bad responses for later analysis
+                return JudgeResolution(response, None, skip=False)
+            case "skip":
+                # skip samples judged as bad
+                logger.info(f"Prompt judged as bad, skipping.")
+                return JudgeResolution(response, None, skip=True)
+            case "correct":
+                # let user skip or correct the response in an interactive way
+                logger.info(f"Prompt judged as bad, letting user take action.")
+                editor = ResponseEditor(
+                    instruction,
+                    response,
+                    history if history is not None else None,
+                    recent_turn=recent_turn,
+                    judge_response=judge_response,
+                )
+                editor.run()
 
-        # let user skip or correct the response in an interactive way
-        logger.info(f"Prompt judged as bad, letting user take action.")
-        editor = ResponseEditor(
-            instruction,
-            response,
-            history if history is not None else None,
-            recent_turn=recent_turn,
-            judge_response=judgement_response,
-        )
-        editor.run()
+                if editor.skip:
+                    logger.info("User skipped prompt.")
+                else:
+                    delta = Differ().compare(
+                        response.splitlines(), editor.modified_response.splitlines()
+                    )
+                    delta = [
+                        line
+                        for line in delta
+                        if line.startswith("+") or line.startswith("-")
+                    ]
+                    logger.info(
+                        "User corrected prompt (delta):%s",
+                        ("\n" + "\n".join(delta)) if delta else " No changes",
+                        # "User corrected prompt:\n'%s'\n -> \n'%s'",
+                        # response,
+                        # editor.modified_response,
+                    )
 
-        if editor.skip:
-            logger.info("User skipped prompt.")
-        else:
-            delta = Differ().compare(
-                response.splitlines(), editor.modified_response.splitlines()
-            )
-            delta = [
-                line for line in delta if line.startswith("+") or line.startswith("-")
-            ]
-            logger.info(
-                "User corrected prompt (delta):%s",
-                ("\n" + "\n".join(delta)) if delta else " No changes",
-                # "User corrected prompt:\n'%s'\n -> \n'%s'",
-                # response,
-                # editor.modified_response,
-            )
-
-        return Judgement(
-            response, editor.modified_response, happy=False, skip=editor.skip
-        )
+                return JudgeResolution(
+                    response, editor.modified_response, skip=editor.skip
+                )
+            case _:
+                raise ValueError(f"Invalid judge action: {self.judge_action}")
 
 
 def load_snapshot(path: Path):
@@ -484,7 +502,9 @@ argument_group.add_argument(
     choices=LLMModel.registered_models.keys(),
 )
 argument_parser.add_argument(
-    "--skip-bad-evolutions",
-    action="store_true",
-    help="Skip bad evolutions as judged by the judge engine (needs judge engine to be set)",
+    "--judge-action",
+    type=str,
+    choices=["skip", "correct", "none"],
+    default="none",
+    help="The action to take when a prompt is judged as bad",
 )

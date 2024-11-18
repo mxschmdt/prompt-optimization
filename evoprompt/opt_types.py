@@ -1,3 +1,4 @@
+from enum import Enum, StrEnum
 import json
 from dataclasses import dataclass, field, is_dataclass
 from typing import Literal, NamedTuple, TypedDict
@@ -36,11 +37,17 @@ PromptSource = Literal[
 ]
 
 
-class Judgement(NamedTuple):
+class Judgement(StrEnum):
+    GOOD = "good"
+    BAD = "bad"
+    FAIL = "fail"
+    NONE = "none"
+
+
+class JudgeResolution(NamedTuple):
     original_response: str
-    corrected_response: str
-    happy: bool | None
-    skip: bool
+    corrected_response: str | None = None
+    skip: bool = False
 
 
 class PromptMeta(TypedDict):

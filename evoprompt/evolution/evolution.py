@@ -1,4 +1,5 @@
 import logging
+import random
 import re
 from abc import ABCMeta, abstractmethod
 from collections.abc import Iterable
@@ -24,7 +25,7 @@ from evoprompt.evolution.template_ga import (
     GA_PROMPT,
 )
 from evoprompt.models import ChatMessages, LLMModel
-from evoprompt.opt_types import ModelUsage, Prompt
+from evoprompt.opt_types import JudgeResolution, ModelUsage, Prompt
 from evoprompt.optimization import Judgement, PromptOptimization
 from evoprompt.task import Task
 from evoprompt.task.question_answering import QuestionAnswering
@@ -59,9 +60,10 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             judge_model=judge_model,
             run_options=run_options,
         )
-        self.use_evolution_demo = run_options.get("use_evolution_demo", False)
-
+        self.use_evolution_demo = run_options["use_evolution_demo"]
+        self.max_generation_tries = run_options["max_generation_tries"]
         self.population_size = population_size
+        self.num_total_failed_in_evolutions = 0
 
     @log_calls("Performing selection")
     def select(self, prompts: list[Prompt]):
@@ -103,11 +105,14 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
     def parse_response(
         self,
-        response: str,
+        response: str | None,
         start_token: str = "<prompt>",
         end_token: str = "</prompt>",
         allow_missing_end_token: bool = True,
     ):
+        if response is None:
+            return None
+
         # TODO another option would be to select the first match that is not equal to " and " (which is part of the instruction and usually repeated in the response)
         matches = re.findall(
             # regex that matches any characters between last pair of `start_token` and `end_token`, and optionally allow missing `end_token`
@@ -132,7 +137,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
     def update(self, *args, **kwargs):
         pass
 
-    def log_iteration(self, t: int, prompts: list[Prompt]):
+    def log_iteration(
+        self,
+        iteration: int,
+        *,
+        prompts: list[Prompt],
+        num_failed_automatic_evolutions: int,
+    ):
         if wandb.run is not None:
             best_prompt = max(prompts, key=lambda prompt: prompt.score)
             prompt_score_avg = sum(p.score for p in prompts) / len(prompts)
@@ -140,7 +151,8 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 {
                     "validation/best_prompt": best_prompt.score,
                     "validation/avg_prompt": prompt_score_avg,
-                    "iteration": t,
+                    "iteration": iteration,
+                    "num_failed_automatic_evolutions": num_failed_automatic_evolutions,
                 },
             )
 
@@ -154,7 +166,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             )
 
     def log_model_usage(
-        self, evaluation_usage: ModelUsage, evolution_usage: ModelUsage
+        self, *, evaluation_usage: ModelUsage, evolution_usage: ModelUsage
     ):
         if wandb.run is not None:
             wandb.log(
@@ -170,6 +182,29 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 }
             )
 
+    def log_num_generation_tries(self, *, num_failed: int, num_tries: int):
+        if wandb.run is not None:
+            wandb.log(
+                {
+                    "num_generation_tries": num_tries,
+                    "num_failed_generations": num_failed,
+                    "failed_generation_ratio": num_failed / num_tries,
+                }
+            )
+
+    def log_evolution_tries(
+        self, *, num_failed: int, num_tries: int, num_total_failed: int
+    ):
+        if wandb.run is not None:
+            wandb.log(
+                {
+                    "num_failed_per_evolution": num_failed,
+                    "num_tries_per_evolution": num_tries,
+                    "fail_ratio_per_evolution": num_failed / num_tries,
+                    "num_total_failed_in_evolutions": num_total_failed,
+                }
+            )
+
     @weave.op()
     def run(self, num_iterations: int, debug: bool = False) -> None:
         # debug mode for quick run
@@ -179,7 +214,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
         self.init_run(self.population_size, num_iterations, debug=debug)
         # log metrics to wandb
-        self.log_iteration(0, self.P[0])
+        self.log_iteration(0, prompts=self.P[0], num_failed_automatic_evolutions=0)
 
         with weave.attributes({"run_name": self.run_name}):
 
@@ -192,15 +227,15 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 prompts_current_evolution = self.P[t - 1]
 
                 new_evolutions = []
-
+                num_failed_automatic_evolutions = 0
                 for i in trange(self.population_size, desc="updates", leave=False):
                     # for both GA and DE we start with two parent prompts
                     pr1, pr2 = self.select(self.P[t - 1])
 
-                    # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operators
+                    # Line 4: Evolution: generate a new prompt based on the selected parent prompts by leveraging LLM to perform evolutionary operation
                     # p′i ←Evo(pr1,...,prk)
                     (
-                        p_i,
+                        evolved_prompt,
                         judgements,
                         evolution_usage,
                     ) = self.evolve(
@@ -211,15 +246,21 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     )
                     self.total_evolution_usage += evolution_usage
 
+                    automatic_prompt_evolution_failed = bool(
+                        {Judgement.BAD, Judgement.FAIL} & set(judgements)
+                    )
+                    if automatic_prompt_evolution_failed:
+                        num_failed_automatic_evolutions += 1
                     # If a prompt is None, it means that the prompt was skipped
-                    if p_i is not None:
+                    if evolved_prompt is not None:
                         prompt_source = (
                             "corrected"  # could also mean that user skipped the prompt
-                            if False in [j.happy for j in judgements]
+                            if automatic_prompt_evolution_failed
                             else "evolution"
                         )
+
                         evolved_prompt = self.add_prompt(
-                            p_i,
+                            evolved_prompt,
                             parents=(pr1, pr2),
                             meta={
                                 "gen": t,
@@ -228,7 +269,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                             },
                         )
                         self.total_evaluation_usage += evolved_prompt.usage
-                        self.log_prompt(evolved_prompt, t, i)
+                        self.log_prompt(evolved_prompt, generation=t, update_step=i)
 
                         new_evolutions.append(evolved_prompt)
                     else:
@@ -236,17 +277,24 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     self.save_snapshot()
                 # Line 6: Update based on the evaluation scores
                 # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
-                new_population = self.update(new_evolutions, prompts_current_evolution)
+                new_population = self.update(
+                    new_evolutions=new_evolutions,
+                    prompts_current_evolution=prompts_current_evolution,
+                )
 
                 # log metrics to wandb
-                self.log_iteration(t, new_population)
+                self.log_iteration(
+                    t,
+                    prompts=new_population,
+                    num_failed_automatic_evolutions=num_failed_automatic_evolutions,
+                )
 
                 # store new generation
                 self.P.append(new_population)
                 self.save_snapshot()
 
             self.save_snapshot()
-            # Line 8: Return the best prompt, p∗, among the final population PT :
+            # Line 8: Return the best prompt, p∗, among the final population PT:
             # p∗ ← argmaxp∈PT f(p, D)
             p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
             logger.info(
@@ -262,7 +310,8 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
             self.log_test_performance(test_performance)
             self.log_model_usage(
-                self.total_evaluation_usage, self.total_evolution_usage
+                evaluation_usage=self.total_evaluation_usage,
+                evolution_usage=self.total_evolution_usage,
             )
 
             logger.info(
@@ -278,6 +327,57 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             )
 
         return self.total_evolution_usage, self.total_evaluation_usage
+
+    def _get_model_response(
+        self,
+        prompt,
+        demo_messages,
+        max_tries: int = None,
+        disable_judge: bool = False,
+        judge_history=None,
+    ):
+        num_tries = 0
+        max_tries = max_tries if max_tries is not None else self.max_generation_tries
+        responses = []
+        while num_tries < max_tries:
+            num_tries += 1
+            # TODO allow using temperature scheduling
+            response, _, recent_turn, usage = self.evolution_model.create_completion(
+                system_message=SYSTEM_MESSAGE,
+                prompt=prompt,
+                history=demo_messages if self.use_evolution_demo else None,
+                stop=None,
+                use_randomness=True,
+                # temperature=
+            )
+
+            if disable_judge:
+                # return first response without judging
+                return JudgeResolution(response), Judgement.NONE, recent_turn, usage
+
+            judge_response, judgement = self.judge_response(
+                prompt, response, history=judge_history
+            )
+            responses.append((response, judge_response, judgement))
+
+            if judgement in (Judgement.GOOD, Judgement.NONE):
+                self.log_num_generation_tries(
+                    num_failed=num_tries - 1, num_tries=num_tries
+                )
+                return JudgeResolution(response), judgement, recent_turn, usage
+
+        self.log_num_generation_tries(
+            num_failed=num_tries - int(judgement in (Judgement.GOOD, Judgement.NONE)),
+            num_tries=num_tries,
+        )
+        # judgement is BAD or FAIL, take action
+        # NOTE: for now we just use a random response
+        response, judge_response, judgement = random.choice(responses)
+        resolution = self.resolve_bad_response(
+            prompt, response, demo_messages, recent_turn, judge_response
+        )
+
+        return resolution, judgement, recent_turn, usage
 
 
 class GeneticAlgorithm(EvolutionAlgorithm):
@@ -312,30 +412,30 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             prompt1=prompt_1,
             prompt2=prompt_2,
         )
-        response, _, recent_turn, usage = self.evolution_model.create_completion(
-            system_message=SYSTEM_MESSAGE,
-            prompt=filled_prompt,
-            history=demo_messages if self.use_evolution_demo else None,
-            use_randomness=True,
+
+        resolution, judgement, _, usage = self._get_model_response(
+            filled_prompt, demo_messages
         )
 
-        judgement = self.judge_and_correct_step(
-            filled_prompt, response, history=None, recent_turn=recent_turn
+        # statistics on bad generations
+        num_bad = 1 if judgement in (Judgement.BAD, Judgement.FAIL) else 0
+        self.num_total_failed_in_evolutions += num_bad
+        self.log_evolution_tries(
+            num_failed=num_bad,
+            num_tries=1,
+            num_total_failed=self.num_total_failed_in_evolutions,
         )
 
-        if judgement.skip:
-            # skip this prompt, for GA this is ok since during the update step we consider all prompts keeping the population size constant
-            return (
-                None,
-                [judgement],
-                usage,
-            )
+        response = (
+            resolution.corrected_response
+            if resolution.corrected_response is not None
+            else resolution.original_response
+        )
 
-        response = judgement.corrected_response
         evolved_prompt = self.parse_response(response)
 
         if evolved_prompt is None:
-            logger.info(f"Could not extract prompt from response: {evolved_prompt}")
+            logger.info(f"Could not extract prompt from response '{response}'.")
         else:
             logger.info(
                 "GA-evolved prompts '%s' and '%s' into '%s'",
@@ -348,7 +448,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
 
     @log_calls("Performing update for GA")
     def update(
-        self, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
+        self, *, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
     ):
         # EVOPROMPT iteratively generates new candidate prompts and assesses each prompt
         # using a development set, denoted as D, to obtain a score that quantifies the
@@ -356,19 +456,15 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         # Specifically, at each iteration, EVOPROMPT based on GA produces N new prompts,
         # which are combined with the current population of N prompts.
         # The updated population is then selected by retaining the N prompts with the highest scores.
-        retained_prompts: list[Prompt] = []
-        min_retained_score = 0
-        for prompt in prompts_current_evolution + new_evolutions:
-            if prompt is None:
-                continue
-            if len(retained_prompts) < self.population_size:
-                retained_prompts.append(prompt)
-                min_retained_score = min(min_retained_score, prompt.score)
-            elif prompt.score > min_retained_score:
-                retained_prompts.sort(key=lambda p: p.score)
-                retained_prompts[0] = prompt
-
-        return retained_prompts
+        prompts = [
+            prompt
+            for prompt in (prompts_current_evolution + new_evolutions)
+            if prompt is not None
+        ]
+        retain_prompts = sorted(prompts, key=lambda p: p.score, reverse=True)[
+            : self.population_size
+        ]
+        return retain_prompts
 
     def _get_prompt_template(self):
         if self.use_evolution_demo:
@@ -427,37 +523,30 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompt3=best_prompt_current_evolution,
             basic_prompt=prompts_current_evolution[current_iteration],
         )
-        response, _, recent_turn, usage = self.evolution_model.create_completion(
-            system_message=SYSTEM_MESSAGE,
-            prompt=filled_prompt,
-            history=demo_messages if self.use_evolution_demo else None,
-            use_randomness=True,
+
+        resolution, judgement, _, usage = self._get_model_response(
+            filled_prompt, demo_messages
         )
 
-        judgement = self.judge_and_correct_step(
-            filled_prompt, response, history=None, recent_turn=recent_turn
+        # statistics on bad generations
+        num_bad = 1 if judgement in (Judgement.BAD, Judgement.FAIL) else 0
+        self.num_total_failed_in_evolutions += num_bad
+        self.log_evolution_tries(
+            num_failed=num_bad,
+            num_tries=1,
+            num_total_failed=self.num_total_failed_in_evolutions,
         )
 
-        if judgement.skip:
-            # user asked to skip this prompt
-            return (
-                None,
-                [judgement],
-                usage,
-            )
+        response = (
+            resolution.corrected_response
+            if resolution.corrected_response is not None
+            else resolution.original_response
+        )
 
-        response = judgement.corrected_response
         evolved_prompt = self.parse_response(response)
 
         if evolved_prompt is None:
-            logger.info(f"Could not extract prompt from response: {evolved_prompt}")
-
-            # no prompt was returned (e.g., evolved prompt could not be extracted)
-            return (
-                None,
-                [judgement],
-                usage,
-            )
+            logger.info(f"Could not extract prompt from response '{response}'.")
         else:
             logger.info(
                 "DE-evolved prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",
@@ -472,7 +561,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
     @log_calls("Performing update for DE")
     def update(
-        self, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
+        self, *, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
     ):
         # for DE we keep the evolved prompt if it is better than the basic prompt, and use the basic prompt otherwise
         assert len(prompts_current_evolution) == len(new_evolutions)
@@ -528,8 +617,6 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         prompts_current_evolution: list[Prompt],
         current_iteration: int,
     ):
-        # TODO add description
-
         # DE needs best prompt for evolution
         best_prompt_current_evolution = max(
             prompts_current_evolution, key=lambda prompt: prompt.score
@@ -541,6 +628,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         demos = [[]]
         judgements: list[Judgement] = []
         usage: ModelUsage = ModelUsage()
+        num_bad = 0
         for idx, prompt in enumerate(self._get_prompt_template()):
             if isinstance(prompt, tuple) and len(prompt) > 1:
                 # extract demonstrations
@@ -561,61 +649,43 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             )
             # TODO Shall we still use only a single turn containing all messages if we do not use demonstrations for evolution?
             prompt = self.condense_messages(evolutions_steps, return_str=True)
-            response, history, recent_turn, usage = (
-                self.evolution_model.create_completion(
-                    system_message=SYSTEM_MESSAGE,
-                    prompt=prompt,
-                    history=messages_demos,
-                    # the models often repeat the instuction which could also contain </prompt> therefore we should not stop early
-                    stop=None,
-                    use_randomness=True,
-                )
+            resolution, judgement, recent_turn, usage = self._get_model_response(
+                prompt, messages_demos, judge_history=evolutions_steps[:-1]
             )
-            evolutions_steps.append(
-                self.evolution_model._get_assistant_message(response)
+            if judgement in (Judgement.BAD, Judgement.FAIL):
+                num_bad += 1
+            response = (
+                resolution.corrected_response
+                if resolution.corrected_response is not None
+                else resolution.original_response
             )
+
             logger.debug(
                 "Performed evolution (step %d) using DE-CoT:\n\tInputs: %s\n\tResponse: %s",
                 idx,
-                history + recent_turn,
+                messages_demos + recent_turn,
                 response,
             )
-            # TODO use serialized messages as prompt or use previous evolution steps as history?
-            judgement = self.judge_and_correct_step(
-                filled_prompt,
-                response,
-                history=evolutions_steps[:-2],
-                recent_turn=recent_turn,
-                # prompt, response, history=None, recent_turn=recent_turn
-            )
+
             judgements.append(judgement)
+            if response is None:
+                break
 
-            if judgement.skip:
-                # user asked to skip this prompt, for DE this means using the basic prompt
-                return (
-                    prompts_current_evolution[current_iteration].content,
-                    judgements,
-                    usage,
-                )
-
-            # replace last message with corrected response
-            response = judgement.corrected_response
-
-            # update history with recent turn
-            history += recent_turn
-            history.append(self.evolution_model._get_assistant_message(response))
+            evolutions_steps.append(
+                self.evolution_model._get_assistant_message(response)
+            )
+        # statistics on bad generations
+        self.num_total_failed_in_evolutions += num_bad
+        self.log_evolution_tries(
+            num_failed=num_bad,
+            num_tries=idx + 1,
+            num_total_failed=self.num_total_failed_in_evolutions,
+        )
 
         evolved_prompt = self.parse_response(response)
 
         if evolved_prompt is None:
-            logger.info(f"Could not extract prompt from response: {evolved_prompt}")
-
-            # no prompt was returned (e.g., evolved prompt could not be extracted), therefore, for DE, we use the basic prompt
-            return (
-                prompts_current_evolution[current_iteration].content,
-                judgements,
-                usage,
-            )
+            logger.info(f"Could not extract prompt from response '{response}'.")
         else:
             logger.info(
                 "DE-evolved prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",

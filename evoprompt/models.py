@@ -430,7 +430,7 @@ class ChatModel:
                 system_message = self._get_system_message(system_message)
             messages_for_model = [system_message] + messages_for_model
 
-        reponse, usage = self._create_completion(
+        response, usage = self._create_completion(
             messages=messages_for_model,
             grammar=grammar,
             stop=stop,
@@ -441,7 +441,7 @@ class ChatModel:
         )
 
         return (
-            reponse,
+            response,
             history,
             messages,
             usage,
