@@ -63,7 +63,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         self.use_evolution_demo = run_options["use_evolution_demo"]
         self.max_generation_tries = run_options["max_generation_tries"]
         self.population_size = population_size
-        self.num_total_bad_generations = 0
+        self.num_total_failed_in_evolutions = 0
 
     @log_calls("Performing selection")
     def select(self, prompts: list[Prompt]):
@@ -140,6 +140,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
     def log_iteration(
         self,
         iteration: int,
+        *,
         prompts: list[Prompt],
         num_failed_automatic_evolutions: int,
     ):
@@ -165,7 +166,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             )
 
     def log_model_usage(
-        self, evaluation_usage: ModelUsage, evolution_usage: ModelUsage
+        self, *, evaluation_usage: ModelUsage, evolution_usage: ModelUsage
     ):
         if wandb.run is not None:
             wandb.log(
@@ -181,34 +182,28 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 }
             )
 
-    def log_num_generation_tries(
-        self, *, num_bad_generations: int, num_generation_tries: int
+    def log_num_generation_tries(self, *, num_failed: int, num_tries: int):
+        if wandb.run is not None:
+            wandb.log(
+                {
+                    "num_generation_tries": num_tries,
+                    "num_failed_generations": num_failed,
+                    "failed_generation_ratio": num_failed / num_tries,
+                }
+            )
+
+    def log_evolution_tries(
+        self, *, num_failed: int, num_tries: int, num_total_failed: int
     ):
         if wandb.run is not None:
             wandb.log(
                 {
-                    "num_generation_tries": num_generation_tries,
-                    "num_bad_generations": num_bad_generations,
-                    "bad_generation_ratio": num_bad_generations / num_generation_tries,
+                    "num_failed_per_evolution": num_failed,
+                    "num_tries_per_evolution": num_tries,
+                    "fail_ratio_per_evolution": num_failed / num_tries,
+                    "num_total_failed_in_evolutions": num_total_failed,
                 }
             )
-
-    def log_num_bad_generations_per_evolution(
-        self, *, num_bad_generations: int, num_generations: int
-    ):
-        if wandb.run is not None:
-            wandb.log(
-                {
-                    "num_bad_generations_per_evolution": num_bad_generations,
-                    "num_generations_per_evolution": num_generations,
-                    "bad_generation_ratio_per_evolution": num_bad_generations
-                    / num_generations,
-                }
-            )
-
-    def log_count_bad_generations(self, count: int):
-        if wandb.run is not None:
-            wandb.log({"count_bad_generations": count})
 
     @weave.op()
     def run(self, num_iterations: int, debug: bool = False) -> None:
@@ -219,7 +214,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
         self.init_run(self.population_size, num_iterations, debug=debug)
         # log metrics to wandb
-        self.log_iteration(0, self.P[0], 0)
+        self.log_iteration(0, prompts=self.P[0], num_failed_automatic_evolutions=0)
 
         with weave.attributes({"run_name": self.run_name}):
 
@@ -251,18 +246,18 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     )
                     self.total_evolution_usage += evolution_usage
 
+                    automatic_prompt_evolution_failed = bool(
+                        {Judgement.BAD, Judgement.FAIL} & set(judgements)
+                    )
+                    if automatic_prompt_evolution_failed:
+                        num_failed_automatic_evolutions += 1
                     # If a prompt is None, it means that the prompt was skipped
                     if evolved_prompt is not None:
-                        automatic_prompt_evolution_failed = bool(
-                            {Judgement.BAD, Judgement.FAIL} & set(judgements)
-                        )
                         prompt_source = (
                             "corrected"  # could also mean that user skipped the prompt
                             if automatic_prompt_evolution_failed
                             else "evolution"
                         )
-                        if automatic_prompt_evolution_failed:
-                            num_failed_automatic_evolutions += 1
 
                         evolved_prompt = self.add_prompt(
                             evolved_prompt,
@@ -274,12 +269,11 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                             },
                         )
                         self.total_evaluation_usage += evolved_prompt.usage
-                        self.log_prompt(evolved_prompt, t, i)
+                        self.log_prompt(evolved_prompt, generation=t, update_step=i)
 
                         new_evolutions.append(evolved_prompt)
                     else:
                         new_evolutions.append(None)
-                        num_failed_automatic_evolutions += 1
                     self.save_snapshot()
                 # Line 6: Update based on the evaluation scores
                 # Pt ← {Pt−1, p′i} and St ← {St−1, s′i}
@@ -289,7 +283,11 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 )
 
                 # log metrics to wandb
-                self.log_iteration(t, new_population, num_failed_automatic_evolutions)
+                self.log_iteration(
+                    t,
+                    prompts=new_population,
+                    num_failed_automatic_evolutions=num_failed_automatic_evolutions,
+                )
 
                 # store new generation
                 self.P.append(new_population)
@@ -312,7 +310,8 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
             self.log_test_performance(test_performance)
             self.log_model_usage(
-                self.total_evaluation_usage, self.total_evolution_usage
+                evaluation_usage=self.total_evaluation_usage,
+                evolution_usage=self.total_evolution_usage,
             )
 
             logger.info(
@@ -363,14 +362,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
             if judgement in (Judgement.GOOD, Judgement.NONE):
                 self.log_num_generation_tries(
-                    num_bad_generations=num_tries - 1, num_generation_tries=num_tries
+                    num_failed=num_tries - 1, num_tries=num_tries
                 )
                 return JudgeResolution(response), judgement, recent_turn, usage
 
         self.log_num_generation_tries(
-            num_bad_generations=num_tries
-            - int(judgement in (Judgement.GOOD, Judgement.NONE)),
-            num_generation_tries=num_tries,
+            num_failed=num_tries - int(judgement in (Judgement.GOOD, Judgement.NONE)),
+            num_tries=num_tries,
         )
         # judgement is BAD or FAIL, take action
         # NOTE: for now we just use a random response
@@ -421,10 +419,11 @@ class GeneticAlgorithm(EvolutionAlgorithm):
 
         # statistics on bad generations
         num_bad = 1 if judgement in (Judgement.BAD, Judgement.FAIL) else 0
-        self.num_total_bad_generations += num_bad
-        self.log_count_bad_generations(self.num_total_bad_generations)
-        self.log_num_bad_generations_per_evolution(
-            num_bad_generations=num_bad, num_generations=1
+        self.num_total_failed_in_evolutions += num_bad
+        self.log_evolution_tries(
+            num_failed=num_bad,
+            num_tries=1,
+            num_total_failed=self.num_total_failed_in_evolutions,
         )
 
         response = (
@@ -531,10 +530,11 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
         # statistics on bad generations
         num_bad = 1 if judgement in (Judgement.BAD, Judgement.FAIL) else 0
-        self.num_total_bad_generations += num_bad
-        self.log_count_bad_generations(self.num_total_bad_generations)
-        self.log_num_bad_generations_per_evolution(
-            num_bad_generations=num_bad, num_generations=1
+        self.num_total_failed_in_evolutions += num_bad
+        self.log_evolution_tries(
+            num_failed=num_bad,
+            num_tries=1,
+            num_total_failed=self.num_total_failed_in_evolutions,
         )
 
         response = (
@@ -675,10 +675,11 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 self.evolution_model._get_assistant_message(response)
             )
         # statistics on bad generations
-        self.num_total_bad_generations += num_bad
-        self.log_count_bad_generations(self.num_total_bad_generations)
-        self.log_num_bad_generations_per_evolution(
-            num_bad_generations=num_bad, num_generations=idx + 1
+        self.num_total_failed_in_evolutions += num_bad
+        self.log_evolution_tries(
+            num_failed=num_bad,
+            num_tries=idx + 1,
+            num_total_failed=self.num_total_failed_in_evolutions,
         )
 
         evolved_prompt = self.parse_response(response)

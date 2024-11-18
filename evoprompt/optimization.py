@@ -226,7 +226,13 @@ class PromptOptimization:
 
         return initial_population, prompt_sources
 
-    def log_prompt(self, prompt: Prompt, gen: int | None = None, i: int | None = None):
+    def log_prompt(
+        self,
+        prompt: Prompt,
+        *,
+        generation: int | None = None,
+        update_step: int | None = None,
+    ):
         if wandb.run is not None:
             wandb.log(
                 {
@@ -244,7 +250,8 @@ class PromptOptimization:
                     # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
                     f"validation/{self.task.metric_name}": prompt.score,
                     "validation/score": prompt.score,
-                    "generation": gen,
+                    "generation": generation,
+                    "update_step": update_step,
                 },
             )
 
@@ -317,7 +324,7 @@ class PromptOptimization:
 
         # log initial population
         for i, prompt in enumerate(self.P[0]):
-            self.log_prompt(prompt, 0, i)
+            self.log_prompt(prompt, generation=0, update_step=i)
 
         self.save_snapshot()
 
