@@ -230,8 +230,9 @@ class PromptOptimization:
         self,
         prompt: Prompt,
         *,
-        generation: int | None = None,
-        update_step: int | None = None,
+        generation: int,
+        update_step: int,
+        total_update_step: int,
     ):
         if wandb.run is not None:
             wandb.log(
@@ -252,6 +253,7 @@ class PromptOptimization:
                     "validation/score": prompt.score,
                     "generation": generation,
                     "update_step": update_step,
+                    "total_update_step": total_update_step,
                 },
             )
 
@@ -324,7 +326,7 @@ class PromptOptimization:
 
         # log initial population
         for i, prompt in enumerate(self.P[0]):
-            self.log_prompt(prompt, generation=0, update_step=i)
+            self.log_prompt(prompt, generation=0, update_step=i, total_update_step=i)
 
         self.save_snapshot()
 
