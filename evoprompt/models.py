@@ -19,6 +19,7 @@ import openai
 import weave
 from diskcache import Cache
 from llama_cpp.llama_chat_format import format_llama3
+from tenacity import retry, stop_after_attempt, wait_random_exponential
 
 from evoprompt.cli import argument_parser
 from evoprompt.opt_types import ModelUsage
@@ -64,7 +65,10 @@ class LLMModel(ABC):
         return model
 
     def __init__(
-        self, cache_kwargs: dict, ignore_cache_kwargs: list[str] | None = None, **kwargs
+        self,
+        cache_kwargs: dict,
+        ignore_cache_kwargs: list[str] | None = None,
+        **kwargs,
     ):
         self.usage = ModelUsage()
 
@@ -664,6 +668,9 @@ class OpenAIChat(ChatModel, LLMModel):
             **kwargs,
         )
 
+    @retry(
+        wait=wait_random_exponential(min=1, max=60), stop=stop_after_attempt(6)
+    )
     def _create_completion(
         self,
         messages: ChatMessages,
