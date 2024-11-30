@@ -591,6 +591,7 @@ argument_parser.add_argument(
     "--annotation-strategy",
     type=str,
     choices=["simple"],
+    default="simple",
     help="The strategy to use for annotations.",
 )
 argument_parser.add_argument(
