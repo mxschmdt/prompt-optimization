@@ -1,10 +1,11 @@
+from dataclasses import dataclass
 import json
 import logging
 import re
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from difflib import Differ
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Literal, Optional
 
 from rich.panel import Panel
 from rich.rule import Rule
@@ -140,6 +141,73 @@ def paraphrase_prompt(
     if return_only_unique_paraphrases:
         paraphrases = list(set(paraphrases))
     return paraphrases, total_usage
+
+
+@dataclass
+class AnnotatedSample:
+    input: str
+    label: str
+    incorrect_label: str
+
+
+class AnnotationHandler:
+    strategy: Literal[None, "simple"]
+    max_annotations: int
+    # keeps track of the positions of the annotated samples so that we can enforce the chosen strategy
+    annotated_samples: dict[tuple[int, ...], list[AnnotatedSample]]
+
+    def __init__(
+        self,
+        *,
+        strategy: str,
+        max_annotations: int = 5,
+    ):
+        self.strategy = strategy
+        self.max_annotations = max_annotations
+        self.annotated_samples = defaultdict(list)
+
+    def __len__(self) -> int:
+        return sum(len(samples) for samples in self.annotated_samples.values())
+
+    def check_do_annotation(self, identifier: tuple[int, ...]) -> bool:
+        if self.strategy is None:
+            # disable annotation
+            return False
+        if len(self) < self.max_annotations:
+            if self.strategy == "simple":
+                # for the simple strategy, we do annotations until we reach the limit
+                return True
+        return False
+
+    def add_annotation(
+        self,
+        *,
+        identifier: tuple[int, ...],
+        prompt: str,
+        label: str,
+        incorrect_label: str,
+    ):
+        self.annotated_samples[identifier].append(
+            AnnotatedSample(prompt, label, incorrect_label)
+        )
+        logger.info(
+            "Annotated sample (%d remaining): '%s' -> '%s' (incorrect: '%s')",
+            self.max_annotations - len(self),
+            prompt,
+            label,
+            incorrect_label,
+        )
+
+    def get_annotations(self) -> list[AnnotatedSample]:
+        if self.strategy == "simple":
+            return [
+                sample
+                for samples in self.annotated_samples.values()
+                for sample in samples
+            ]
+        raise NotImplementedError(
+            f"Annotation strategy {self.strategy} not implemented."
+        )
 
 
 class PromptOptimization:
@@ -417,11 +485,12 @@ class PromptOptimization:
 
     def resolve_bad_response(
         self,
-        instruction: Prompt,
+        instruction: str,
         response: str,
         history: ChatMessages | None,
         recent_turn: ChatMessages | None,
         judge_response: str,
+        fn_check_for_annotation: Callable[[], bool] = None,
     ) -> JudgeResolution:
         # TODO add statistics
         match self.judge_action:
@@ -433,6 +502,14 @@ class PromptOptimization:
                 logger.info(f"Prompt judged as bad, skipping.")
                 return JudgeResolution(response, None, skip=True)
             case "correct":
+                assert (
+                    fn_check_for_annotation is not None
+                ), "Annotation Check Function required."
+                if not fn_check_for_annotation():
+                    logger.info(
+                        f"Prompt judged as bad, but annotation limit reached. Will not ask for correction."
+                    )
+                    return JudgeResolution(response, None, skip=False)
                 # let user skip or correct the response in an interactive way
                 logger.info(f"Prompt judged as bad, letting user take action.")
                 editor = ResponseEditor(
@@ -509,4 +586,22 @@ argument_parser.add_argument(
     choices=["skip", "correct", "none"],
     default="none",
     help="The action to take when a prompt is judged as bad",
+)
+argument_parser.add_argument(
+    "--annotation-strategy",
+    type=str,
+    choices=["simple"],
+    help="The strategy to use for annotations.",
+)
+argument_parser.add_argument(
+    "--max-annotations",
+    type=int,
+    default=5,
+    help="The maximum number of annotations to collect.",
+)
+argument_parser.add_argument(
+    "--max-annotations-per-evolution",
+    type=int,
+    default=1,
+    help="The maximum number of annotations to collect per evolution step.",
 )

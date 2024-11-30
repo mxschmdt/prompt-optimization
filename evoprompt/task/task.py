@@ -260,7 +260,6 @@ class Task(metaclass=ABCMeta):
         use_grammar: bool,
         evaluation_strategy: EvaluationStrategyKey,
         validation_split: str | None = None,
-        use_evolution_demo: bool = False,
         n_evaluation_demo: int | None = None,
         test_split: str | None = None,
         debug: bool = False,
@@ -283,8 +282,6 @@ class Task(metaclass=ABCMeta):
             logger.info(
                 f"using early stopping: {self.evaluation_strategy.early_stopping}",
             )
-
-        self.use_evolution_demo = use_evolution_demo
 
         self.validation_dataset = self.load_validation_set(
             validation_dataset, validation_split

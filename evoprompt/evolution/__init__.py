@@ -23,9 +23,11 @@ argument_parser.add_argument(
     "--evolution-algorithm", "-a", type=str, choices=optimizers.keys(), default="ga"
 )
 argument_parser.add_argument(
-    "--use-evolution-demo",
-    action="store_true",
-    help="Whether to prepend a single demonstration example for evolution or not",
+    "--evolution-demo-source",
+    type=str,
+    nargs="+",
+    choices=["static", "interactive"],
+    help="Whether to use static or interactive demos for the evolution.",
 )
 argument_parser.add_argument(
     "--max-generation-tries",

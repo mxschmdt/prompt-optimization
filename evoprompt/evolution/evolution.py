@@ -1,9 +1,11 @@
+from collections import defaultdict
+from functools import partial
 import logging
 import random
 import re
 from abc import ABCMeta, abstractmethod
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Callable
 
 import weave
 from tqdm import trange
@@ -26,7 +28,7 @@ from evoprompt.evolution.template_ga import (
 )
 from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import JudgeResolution, ModelUsage, Prompt
-from evoprompt.optimization import Judgement, PromptOptimization
+from evoprompt.optimization import AnnotationHandler, Judgement, PromptOptimization
 from evoprompt.task import Task
 from evoprompt.task.question_answering import QuestionAnswering
 from evoprompt.task.simplification import Simplification
@@ -38,6 +40,57 @@ logger = logging.getLogger(__name__)
 
 
 SYSTEM_MESSAGE = "Please carefully follow the instruction step-by-step."
+
+
+class EvolutionAnnotationHandler:
+    def __init__(self, *, strategy, max_annotations=5, max_annotations_per_evolution=1):
+        # TODO: we could also distribute the max_annotations over the different evolution steps
+        self.annotation_handlers: dict[int, AnnotationHandler] = defaultdict(
+            partial(
+                AnnotationHandler,
+                strategy=strategy,
+                max_annotations=max_annotations,
+            )
+        )
+        self.strategy = strategy
+        self.max_annotations = max_annotations
+        self.max_annotations_per_evolution = max_annotations_per_evolution
+
+    def __len__(self):
+        return sum(len(handler) for handler in self.annotation_handlers.values())
+
+    def check_do_annotation(
+        self, generation: int, update_step: int, evolution_step: int
+    ):
+        if self.strategy is None:
+            # disable annotation
+            return False
+        if len(self) < self.max_annotations:
+            if self.strategy == "simple":
+                # for the simple strategy, we do annotations until we reach the limit
+                return True
+        return False
+
+    def add_annotation(
+        self,
+        generation: int,
+        update_step: int,
+        evolution_step: int,
+        prompt: str,
+        label: str,
+        incorrect_label: str,
+    ):
+        self.annotation_handlers[evolution_step].add_annotation(
+            identifier=(generation, update_step),
+            prompt=prompt,
+            label=label,
+            incorrect_label=incorrect_label,
+        )
+
+    def get_annotations(self, evolution_step: int):
+        if self.strategy == "simple":
+            return self.annotation_handlers[evolution_step].get_annotations()
+        raise NotImplementedError(f"Strategy '{self.strategy}' is not implemented.")
 
 
 class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
@@ -60,9 +113,14 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             judge_model=judge_model,
             run_options=run_options,
         )
-        self.use_evolution_demo = run_options["use_evolution_demo"]
+        self.evolution_demo_source = run_options["evolution_demo_source"]
         self.max_generation_tries = run_options["max_generation_tries"]
         self.population_size = population_size
+        self.annotation_handler = EvolutionAnnotationHandler(
+            strategy=run_options["annotation_strategy"],
+            max_annotations=run_options["max_annotations"],
+            max_annotations_per_evolution=run_options["max_annotations_per_evolution"],
+        )
 
     @log_calls("Performing selection")
     def select(self, prompts: list[Prompt]):
@@ -362,6 +420,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         max_tries: int = None,
         disable_judge: bool = False,
         judge_history=None,
+        fn_check_for_annotation: Callable[[], bool] = None,
     ):
         num_tries = 0
         max_tries = max_tries if max_tries is not None else self.max_generation_tries
@@ -372,7 +431,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             response, _, recent_turn, usage = self.evolution_model.create_completion(
                 system_message=SYSTEM_MESSAGE,
                 prompt=prompt,
-                history=demo_messages if self.use_evolution_demo else None,
+                history=demo_messages,
                 stop=None,
                 use_randomness=True,
                 # temperature=
@@ -400,7 +459,12 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         # NOTE: for now we just use a random response
         response, judge_response, judgement = random.choice(responses)
         resolution = self.resolve_bad_response(
-            prompt, response, demo_messages, recent_turn, judge_response
+            prompt,
+            response,
+            demo_messages,
+            recent_turn,
+            judge_response,
+            fn_check_for_annotation=fn_check_for_annotation,
         )
 
         return (
@@ -439,17 +503,21 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         # Based on this two-step process, we design instructions, guiding LLMs to
         # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
 
-        prompt = self._get_prompt_template()
-        if isinstance(prompt, tuple) and len(prompt) > 1:
-            # extract demonstrations
-            prompt, demo_messages = prompt
+        prompt, demo_messages = self._get_prompt_template()
         filled_prompt = prompt.format(
             prompt1=prompt_1,
             prompt2=prompt_2,
         )
 
         resolution, judgement, _, usage, all_judgements = self._get_model_response(
-            filled_prompt, demo_messages
+            filled_prompt,
+            demo_messages,
+            fn_check_for_annotation=partial(
+                self.annotation_handler.check_do_annotation,
+                generation=current_generation,
+                update_step=current_iteration,
+                evolution_step=1,
+            ),
         )
 
         self.log_evolution_step_tries(
@@ -511,18 +579,16 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         return retain_prompts
 
     def _get_prompt_template(self):
-        if self.use_evolution_demo:
-            if isinstance(
-                self.task, (TextClassification, Summarization, QuestionAnswering)
-            ):
-                demonstration_data = GA_DEMONSTRATION_DATA_SIM
-            elif isinstance(self.task, Simplification):
-                demonstration_data = GA_DEMONSTRATION_DATA_CLS
-            else:
-                raise NotImplementedError(
-                    f"Prompt with demonstration data is not implemented for task of type {type(self.task)}."
-                )
+        if isinstance(
+            self.task, (TextClassification, Summarization, QuestionAnswering)
+        ):
+            demonstration_data = GA_DEMONSTRATION_DATA_SIM
+        elif isinstance(self.task, Simplification):
+            demonstration_data = GA_DEMONSTRATION_DATA_CLS
+        else:
+            demonstration_data = None
 
+        if demonstration_data is not None:
             prompt_with_demonstration_data = self.build_demonstration_prompt(
                 [
                     (
@@ -532,7 +598,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
                 ]
             )
             return GA_PROMPT, prompt_with_demonstration_data
-        return GA_PROMPT
+        return GA_PROMPT, None
 
 
 class DifferentialEvolution(EvolutionAlgorithm):
@@ -558,10 +624,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
             prompts_current_evolution, key=lambda prompt: prompt.score
         )
 
-        prompt = self._get_prompt_template()
-        if isinstance(prompt, tuple) and len(prompt) > 1:
-            # extract demonstrations
-            prompt, demo_messages = prompt
+        prompt, demo_messages = self._get_prompt_template()
         filled_prompt = prompt.format(
             prompt1=prompt_1,
             prompt2=prompt_2,
@@ -570,7 +633,14 @@ class DifferentialEvolution(EvolutionAlgorithm):
         )
 
         resolution, judgement, _, usage, all_judgements = self._get_model_response(
-            filled_prompt, demo_messages
+            filled_prompt,
+            demo_messages,
+            fn_check_for_annotation=partial(
+                self.annotation_handler.check_do_annotation,
+                generation=current_generation,
+                update_step=current_iteration,
+                evolution_step=1,
+            ),
         )
         self.log_evolution_step_tries(
             generation=current_generation,
@@ -631,18 +701,16 @@ class DifferentialEvolution(EvolutionAlgorithm):
         return population
 
     def _get_prompt_template(self):
-        if self.use_evolution_demo:
-            if isinstance(
-                self.task, (TextClassification, Summarization, QuestionAnswering)
-            ):
-                demonstration_data = DE_DEMONSTRATION_DATA_SIM
-            elif isinstance(self.task, Simplification):
-                demonstration_data = DE_DEMONSTRATION_DATA_CLS
-            else:
-                raise NotImplementedError(
-                    f"Prompt with demonstration data is not implemented for task of type {type(self.task)}."
-                )
+        if isinstance(
+            self.task, (TextClassification, Summarization, QuestionAnswering)
+        ):
+            demonstration_data = DE_DEMONSTRATION_DATA_SIM
+        elif isinstance(self.task, Simplification):
+            demonstration_data = DE_DEMONSTRATION_DATA_CLS
+        else:
+            demonstration_data = None
 
+        if demonstration_data is not None:
             prompt_with_demonstration_data = self.build_demonstration_prompt(
                 [
                     (
@@ -679,19 +747,29 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         # list of evolution steps
         evolutions_steps = []
         # list (turns) of list (demonstrations)
-        demos = [[]]
+        template_demo = []
         judgements: list[Judgement] = []
         usage: ModelUsage = ModelUsage()
         evolution_judgements = []
-        for idx, prompt in enumerate(self._get_prompt_template(), start=1):
-            if isinstance(prompt, tuple) and len(prompt) > 1:
-                # extract demonstrations
-                prompt, demo_messages = prompt
-                demos[-1].extend(demo_messages)
-            if self.use_evolution_demo:
-                messages_demos = self.condense_messages(demos[-1])
-            else:
-                messages_demos = []
+        for idx, (prompt, demo_messages) in enumerate(
+            self._get_prompt_template(), start=1
+        ):
+            if demo_messages is not None:
+                template_demo.extend(demo_messages)
+
+            messages_demos = []
+            if "static" in self.evolution_demo_source:
+                messages_demos += self.condense_messages(template_demo)
+            if "interactive" in self.evolution_demo_source:
+                messages_demos += self.evolution_model.build_demonstration_data(
+                    [
+                        (annotated_sample.input, annotated_sample.label)
+                        for annotated_sample in self.annotation_handler.get_annotations(
+                            evolution_step=idx
+                        )
+                    ]
+                )
+
             filled_prompt = prompt.format(
                 prompt1=prompt_1,
                 prompt2=prompt_2,
@@ -705,7 +783,15 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             prompt = self.condense_messages(evolutions_steps, return_str=True)
             resolution, judgement, recent_turn, usage, all_judgements = (
                 self._get_model_response(
-                    prompt, messages_demos, judge_history=evolutions_steps[:-1]
+                    prompt,
+                    messages_demos,
+                    judge_history=evolutions_steps[:-1],
+                    fn_check_for_annotation=partial(
+                        self.annotation_handler.check_do_annotation,
+                        generation=current_generation,
+                        update_step=current_iteration,
+                        evolution_step=idx,
+                    ),
                 )
             )
             evolution_judgements += all_judgements
@@ -724,6 +810,18 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 if resolution.corrected_response is not None
                 else resolution.original_response
             )
+
+            # If the response was modified, we add an annotation using the corrected response as the label
+            # TODO move to resolve_bad_response in _get_model_response (using callback)?
+            if resolution.corrected_response is not None:
+                self.annotation_handler.add_annotation(
+                    generation=current_generation,
+                    update_step=current_iteration,
+                    evolution_step=idx,
+                    prompt=prompt,
+                    label=resolution.corrected_response,
+                    incorrect_label=resolution.original_response,
+                )
 
             logger.debug(
                 "Performed evolution (step %d) using DE-CoT:\n\tInputs: %s\n\tResponse: %s",
@@ -791,18 +889,16 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
         return messages
 
     def _get_prompt_template(self):
-        if self.use_evolution_demo:
-            if isinstance(
-                self.task, (TextClassification, Summarization, QuestionAnswering)
-            ):
-                demonstration_data = DE_COT_DEMONSTRATION_DATA_SIM
-            elif isinstance(self.task, Simplification):
-                demonstration_data = DE_COT_DEMONSTRATION_DATA_CLS
-            else:
-                raise NotImplementedError(
-                    f"Prompt with demonstration data is not implemented for task of type {type(self.task)}."
-                )
+        if isinstance(
+            self.task, (TextClassification, Summarization, QuestionAnswering)
+        ):
+            demonstration_data = DE_COT_DEMONSTRATION_DATA_SIM
+        elif isinstance(self.task, Simplification):
+            demonstration_data = DE_COT_DEMONSTRATION_DATA_CLS
+        else:
+            demonstration_data = None
 
+        if demonstration_data is not None:
             for prompt_template, demonstration_data_item in zip(
                 DE_COT_PROMPTS, demonstration_data
             ):
@@ -815,6 +911,5 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                     ]
                 )
                 yield prompt_template, prompt_with_demonstration_data
-                # TODO how can we add a generation prefix for the model?
         else:
             yield from DE_COT_PROMPTS
