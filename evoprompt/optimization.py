@@ -600,9 +600,3 @@ argument_parser.add_argument(
     default=5,
     help="The maximum number of annotations to collect.",
 )
-argument_parser.add_argument(
-    "--max-annotations-per-evolution",
-    type=int,
-    default=1,
-    help="The maximum number of annotations to collect per evolution step.",
-)

@@ -48,7 +48,7 @@ class EvolutionAnnotationHandler:
         *,
         strategy: str,
         max_annotations: int = 5,
-        max_annotations_per_evolution: int = 1,
+        max_annotations_per_evolution: int = None,
     ):
         # TODO: we could also distribute the max_annotations over the different evolution steps
         self.annotation_handlers: dict[int, AnnotationHandler] = defaultdict(
