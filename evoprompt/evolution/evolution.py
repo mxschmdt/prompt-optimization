@@ -43,7 +43,13 @@ SYSTEM_MESSAGE = "Please carefully follow the instruction step-by-step."
 
 
 class EvolutionAnnotationHandler:
-    def __init__(self, *, strategy, max_annotations=5, max_annotations_per_evolution=1):
+    def __init__(
+        self,
+        *,
+        strategy: str,
+        max_annotations: int = 5,
+        max_annotations_per_evolution: int = 1,
+    ):
         # TODO: we could also distribute the max_annotations over the different evolution steps
         self.annotation_handlers: dict[int, AnnotationHandler] = defaultdict(
             partial(
@@ -65,10 +71,14 @@ class EvolutionAnnotationHandler:
         if self.strategy is None:
             # disable annotation
             return False
-        if len(self) < self.max_annotations:
-            if self.strategy == "simple":
-                # for the simple strategy, we do annotations until we reach the limit
-                return True
+        if self.strategy == "simple":
+            # for the simple strategy, we do annotations until we reach the limit, and optionally limit the number of annotations per evolution
+            if len(self) < self.max_annotations:
+                if self.max_annotations_per_evolution is None or (
+                    len(self.get_annotations_for_evolution(generation, update_step))
+                    < self.max_annotations_per_evolution
+                ):
+                    return True
         return False
 
     def add_annotation(
@@ -91,6 +101,13 @@ class EvolutionAnnotationHandler:
         if self.strategy == "simple":
             return self.annotation_handlers[evolution_step].get_annotations()
         raise NotImplementedError(f"Strategy '{self.strategy}' is not implemented.")
+
+    def get_annotations_for_evolution(self, generation: int, update_step: int):
+        return [
+            sample
+            for handler in self.annotation_handlers.values()
+            for sample in handler.annotated_samples[(generation, update_step)]
+        ]
 
 
 class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
