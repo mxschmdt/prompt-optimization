@@ -61,34 +61,46 @@ class ResponseEditor(App):
         super().__init__()
 
     def compose(self) -> ComposeResult:
+        # the layout is as follows:
+        # 40% history + input
+        # 30% judge response
+        # at most 30% response for editing
+
         self.text_area = TextArea.code_editor(self.response, soft_wrap=True)
+
+        input_messages = ()
         if self.history is not None:
-            yield ScrollableContainer(
-                *(
-                    Collapsible(
-                        Static(message["content"]),
-                        title=message["role"],
-                        collapsed=True,
-                    )
-                    for message in self.history
-                )
-            )
-        yield ScrollableContainer(
-            *(
+            input_messages += tuple(
                 Collapsible(
                     Static(message["content"]),
                     title=message["role"],
-                    collapsed=False,
+                    collapsed=True,
                 )
-                for message in self.recent_turn
+                for message in self.history
             )
+        input_messages += tuple(
+            Collapsible(
+                Static(message["content"]),
+                title=message["role"],
+                collapsed=False,
+            )
+            for message in self.recent_turn
         )
+        yield ScrollableContainer(*input_messages)
 
-        yield ScrollableContainer(
+        judge_response_container = ScrollableContainer(
             Label(Panel(self.judge_response, title="Judge response")),
+        )
+        judge_response_container.styles.height = "30vh"
+        yield judge_response_container
+
+        response_container = ScrollableContainer(
             Label(Rule(title="Response to edit"), expand=True),
             self.text_area,
         )
+        response_container.styles.height = "30vh"
+        yield response_container
+
         yield Footer()
 
     async def action_skip(self):
