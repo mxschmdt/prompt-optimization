@@ -190,13 +190,6 @@ class AnnotationHandler:
         self.annotated_samples[identifier].append(
             AnnotatedSample(prompt, label, incorrect_label)
         )
-        logger.info(
-            "Annotated sample (%d remaining): '%s' -> '%s' (incorrect: '%s')",
-            self.max_annotations - len(self),
-            prompt,
-            label,
-            incorrect_label,
-        )
 
     def get_annotations(self) -> list[AnnotatedSample]:
         if self.strategy == "simple":
@@ -297,33 +290,27 @@ class PromptOptimization:
     def log_prompt(
         self,
         prompt: Prompt,
-        *,
-        generation: int,
-        update_step: int,
-        total_update_step: int,
+        **kwargs,
     ):
         if wandb.run is not None:
-            wandb.log(
-                {
-                    "prompts": wandb.Html(
-                        tabulate(
-                            (
-                                (prompt.content, prompt.score, prompt.meta["gen"])
-                                for prompt in self.all_prompts.values()
-                            ),
-                            tablefmt="html",
-                            headers=["Prompt", "Score", "Gen"],
-                            showindex=True,
-                        )
-                    ),
-                    # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
-                    f"validation/{self.task.metric_name}": prompt.score,
-                    "validation/score": prompt.score,
-                    "generation": generation,
-                    "update_step": update_step,
-                    "total_update_step": total_update_step,
-                },
-            )
+            dict_to_log = {
+                "prompts": wandb.Html(
+                    tabulate(
+                        (
+                            (prompt.content, prompt.score, prompt.meta["gen"])
+                            for prompt in self.all_prompts.values()
+                        ),
+                        tablefmt="html",
+                        headers=["Prompt", "Score", "Gen"],
+                        showindex=True,
+                    )
+                ),
+                # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
+                f"validation/{self.task.metric_name}": prompt.score,
+                "validation/score": prompt.score,
+            }
+            dict_to_log.update(kwargs)
+            wandb.log(dict_to_log)
 
     def add_prompt(
         self, prompt: str, parents: tuple[Prompt] | None, meta: PromptMeta
@@ -507,7 +494,7 @@ class PromptOptimization:
                 ), "Annotation Check Function required."
                 if not fn_check_for_annotation():
                     logger.info(
-                        f"Prompt judged as bad, but annotation limit reached. Will not ask for correction."
+                        f"Asked for correction, but annotation limit reached. Will not ask for correction."
                     )
                     return JudgeResolution(response, None, skip=False)
                 # let user skip or correct the response in an interactive way
