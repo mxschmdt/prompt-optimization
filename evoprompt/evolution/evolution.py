@@ -26,6 +26,11 @@ from evoprompt.evolution.template_ga import (
     GA_DEMONSTRATION_DATA_SIM,
     GA_PROMPT,
 )
+from evoprompt.evolution.template_ga_cot import (
+    GA_COT_DEMONSTRATION_DATA_CLS,
+    GA_COT_DEMONSTRATION_DATA_SIM,
+    GA_COT_PROMPTS,
+)
 from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import JudgeResolution, ModelUsage, Prompt
 from evoprompt.optimization import AnnotationHandler, Judgement, PromptOptimization
@@ -163,7 +168,6 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             prompts, size=2, replace=False, p=selection_probabilities
         )
 
-    @abstractmethod
     def evolve(
         self,
         prompt_1: str,
@@ -173,7 +177,192 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         current_iteration: int,
         current_generation: int,
     ) -> tuple[str, list[Judgement], ModelUsage]:
+        return self._evolve(
+            prompt_1=prompt_1,
+            prompt_2=prompt_2,
+            update_step=current_iteration,
+            generation=current_generation,
+        )
+
+    def _evolve(self, generation: int, update_step: int, **prompt_format_kwargs):
+        # list of evolution steps
+        evolutions_steps = []
+        # list (turns) of list (demonstrations)
+        template_demo = []
+        judgements: list[Judgement] = []
+        usage: ModelUsage = ModelUsage()
+        evolution_judgements = []
+        num_user_interactions = 0
+        prompt_templates = list(self._prompt_template)
+        for idx, (prompt, demo_messages) in enumerate(prompt_templates, start=1):
+            if demo_messages is not None:
+                template_demo.extend(demo_messages)
+
+            messages_demos = []
+            if "static" in self.evolution_demo_source:
+                messages_demos += self.condense_messages(template_demo)
+            if "interactive" in self.evolution_demo_source:
+                messages_demos += self.evolution_model.build_demonstration_data(
+                    [
+                        (annotated_sample.input, annotated_sample.label)
+                        for annotated_sample in self.annotation_handler.get_annotations(
+                            evolution_step=idx
+                        )
+                    ]
+                )
+
+            filled_prompt = prompt.format(**prompt_format_kwargs)
+            evolutions_steps.append(
+                self.evolution_model._get_user_message(filled_prompt)
+            )
+            # TODO Shall we still use only a single turn containing all messages if we do not use demonstrations for evolution?
+            prompt = self.condense_messages(evolutions_steps, return_str=True)
+            (
+                response,
+                judgement,
+                recent_turn,
+                all_judgements,
+                num_step_user_interactions,
+                usage,
+            ) = self._evolve_step(
+                prompt,
+                messages_demos,
+                generation,
+                update_step,
+                idx,
+                judge_history=evolutions_steps[:-1],
+            )
+            if len(prompt_templates) > 1:
+                logger.debug(
+                    "Performed evolution step %d:\n\tInputs: %s\n\tResponse: %s",
+                    idx,
+                    messages_demos + recent_turn,
+                    response,
+                )
+
+            num_user_interactions += num_step_user_interactions
+            evolution_judgements += all_judgements
+
+            judgements.append(judgement)
+            if response is None:
+                break
+
+            evolutions_steps.append(
+                self.evolution_model._get_assistant_message(response)
+            )
+
+        self.log_evolution(
+            generation=generation,
+            update_step=update_step,
+            total_update_step=generation * self.population_size + update_step,
+            num_bad_judgements=evolution_judgements.count(Judgement.BAD),
+            num_failed_judgements=evolution_judgements.count(Judgement.FAIL),
+            num_good_judgements=evolution_judgements.count(Judgement.GOOD),
+            final_evolution_step=idx,
+            num_model_calls=len(evolution_judgements),
+            num_user_interactions=num_user_interactions,
+        )
+
+        evolved_prompt = self.parse_response(response)
+
+        if evolved_prompt is None:
+            logger.info(f"Could not extract prompt from response '{response}'.")
+
+        return evolved_prompt, judgements, usage
+
+    @property
+    @abstractmethod
+    def _prompt_template(self):
         pass
+
+    def condense_messages(
+        self, messages: list[ChatMessages], return_str: bool = False
+    ) -> list[dict] | str:
+        if not messages:
+            if return_str:
+                return ""
+            return []
+
+        if messages[-1]["role"] == "assistant":
+            assistant_turn = messages[-1]
+            messages = messages[:-1]
+        else:
+            assistant_turn = None
+
+        user_turn = "\n\n".join(message["content"] for message in messages)
+        if return_str:
+            assert (
+                assistant_turn is None
+            ), "Cannot return string if most recent turn is from assistant."
+            return user_turn
+
+        messages = [self.evolution_model._get_user_message(user_turn)]
+        if assistant_turn is not None:
+            messages.append(assistant_turn)
+        return messages
+
+    def _evolve_step(
+        self,
+        prompt: str,
+        demo_messages: list[ChatMessages],
+        generation: int,
+        update_step: int,
+        evolution_step: int,
+        judge_history=None,
+    ):
+        resolution, judgement, recent_turn, usage, all_judgements = (
+            self._get_model_response(
+                prompt,
+                demo_messages,
+                judge_history=judge_history,
+                fn_check_for_annotation=partial(
+                    self.annotation_handler.check_do_annotation,
+                    generation=generation,
+                    update_step=update_step,
+                    evolution_step=evolution_step,
+                ),
+            )
+        )
+
+        # If the response was modified, we add an annotation using the corrected response as the label
+        # TODO move to resolve_bad_response in _get_model_response (using callback)?
+        if resolution.corrected_response is not None:
+            self.annotation_handler.add_annotation(
+                generation=generation,
+                update_step=update_step,
+                evolution_step=evolution_step,
+                prompt=prompt,
+                label=resolution.corrected_response,
+                incorrect_label=resolution.original_response,
+            )
+            user_interaction = True
+        else:
+            user_interaction = False
+
+        self.log_evolution_step(
+            generation=generation,
+            evolution_step=evolution_step,
+            did_succeed=judgement in (Judgement.GOOD, Judgement.NONE),
+            num_bad_judgements=all_judgements.count(Judgement.BAD),
+            num_failed_judgements=all_judgements.count(Judgement.FAIL),
+            num_model_calls=len(all_judgements),
+            num_user_interactions=int(user_interaction),
+        )
+
+        response = (
+            resolution.corrected_response
+            if resolution.corrected_response is not None
+            else resolution.original_response
+        )
+
+        return (
+            response,
+            judgement,
+            recent_turn,
+            all_judgements,
+            int(user_interaction),
+            usage,
+        )
 
     def build_demonstration_prompt(
         self,
@@ -529,8 +718,6 @@ class GeneticAlgorithm(EvolutionAlgorithm):
 
     shorthand = "ga"
 
-    # kwargs is just there for convenience, as evolve function of other optimizers might have different inputs
-    # @register_action(ignore_args=["kwargs"])
     @weave.op()
     @log_calls("Performing prompt evolution using GA")
     def evolve(
@@ -551,56 +738,18 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         # Based on this two-step process, we design instructions, guiding LLMs to
         # generate a new prompt based on these steps to perform Evo(·) in Algorithm 1.
 
-        prompt, demo_messages = self._get_prompt_template()
-        filled_prompt = prompt.format(
-            prompt1=prompt_1,
-            prompt2=prompt_2,
-        )
+        prompt_format_kwargs = {
+            "prompt1": prompt_1,
+            "prompt2": prompt_2,
+        }
 
-        resolution, judgement, _, usage, all_judgements = self._get_model_response(
-            filled_prompt,
-            demo_messages,
-            fn_check_for_annotation=partial(
-                self.annotation_handler.check_do_annotation,
-                generation=current_generation,
-                update_step=current_iteration,
-                evolution_step=1,
-            ),
-        )
-
-        self.log_evolution_step(
-            generation=current_generation,
-            evolution_step=1,
-            did_succeed=judgement in (Judgement.GOOD, Judgement.NONE),
-            num_bad_judgements=all_judgements.count(Judgement.BAD),
-            num_failed_judgements=all_judgements.count(Judgement.FAIL),
-            num_model_calls=len(all_judgements),
-            num_user_interactions=0,
-        )
-
-        self.log_evolution(
+        evolved_prompt, judgements, usage = self._evolve(
+            **prompt_format_kwargs,
             generation=current_generation,
             update_step=current_iteration,
-            total_update_step=current_generation * self.population_size
-            + current_iteration,
-            num_bad_judgements=all_judgements.count(Judgement.BAD),
-            num_failed_judgements=all_judgements.count(Judgement.FAIL),
-            num_good_judgements=all_judgements.count(Judgement.GOOD),
-            final_evolution_step=1,
-            num_model_calls=len(all_judgements),
         )
 
-        response = (
-            resolution.corrected_response
-            if resolution.corrected_response is not None
-            else resolution.original_response
-        )
-
-        evolved_prompt = self.parse_response(response)
-
-        if evolved_prompt is None:
-            logger.info(f"Could not extract prompt from response '{response}'.")
-        else:
+        if evolved_prompt is not None:
             logger.info(
                 "GA-evolved prompts '%s' and '%s' into '%s'",
                 prompt_1,
@@ -608,7 +757,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
                 evolved_prompt,
             )
 
-        return evolved_prompt, [judgement], usage
+        return evolved_prompt, judgements, usage
 
     @log_calls("Performing update for GA")
     def update(
@@ -630,7 +779,8 @@ class GeneticAlgorithm(EvolutionAlgorithm):
         ]
         return retain_prompts
 
-    def _get_prompt_template(self):
+    @property
+    def _prompt_template(self):
         if isinstance(
             self.task, (TextClassification, Summarization, QuestionAnswering)
         ):
@@ -649,12 +799,45 @@ class GeneticAlgorithm(EvolutionAlgorithm):
                     )
                 ]
             )
-            return GA_PROMPT, prompt_with_demonstration_data
-        return GA_PROMPT, None
+            return ((GA_PROMPT, prompt_with_demonstration_data),)
+        return ((GA_PROMPT, None),)
+
+
+class GeneticAlgorithmWithCot(GeneticAlgorithm):
+    """The genetic algorithm using Chain-of-Thought (GA-CoT) implemented using LLMs."""
+
+    shorthand = "ga-cot"
+
+    @property
+    def _prompt_template(self):
+        if isinstance(
+            self.task, (TextClassification, Summarization, QuestionAnswering)
+        ):
+            demonstration_data = GA_COT_DEMONSTRATION_DATA_SIM
+        elif isinstance(self.task, Simplification):
+            demonstration_data = GA_COT_DEMONSTRATION_DATA_CLS
+        else:
+            demonstration_data = None
+
+        if demonstration_data is not None:
+            for prompt_template, demonstration_data_item in zip(
+                GA_COT_PROMPTS, demonstration_data
+            ):
+                prompt_with_demonstration_data = self.build_demonstration_prompt(
+                    [
+                        (
+                            prompt_template.format(**demonstration_data_item),
+                            demonstration_data_item["response"],
+                        )
+                    ]
+                )
+                yield prompt_template, prompt_with_demonstration_data
+        else:
+            return ((prompt, None) for prompt in GA_COT_PROMPTS)
 
 
 class DifferentialEvolution(EvolutionAlgorithm):
-    """The differential algorithm (DE) implemented using LLMs."""
+    """The differential evolution (DE) implemented using LLMs."""
 
     shorthand = "de"
 
@@ -675,68 +858,33 @@ class DifferentialEvolution(EvolutionAlgorithm):
         best_prompt_current_evolution = max(
             prompts_current_evolution, key=lambda prompt: prompt.score
         )
+        basic_prompt = prompts_current_evolution[current_iteration]
 
-        prompt, demo_messages = self._get_prompt_template()
-        filled_prompt = prompt.format(
-            prompt1=prompt_1,
-            prompt2=prompt_2,
-            prompt3=best_prompt_current_evolution,
-            basic_prompt=prompts_current_evolution[current_iteration],
-        )
+        prompt_format_kwargs = {
+            "prompt1": prompt_1,
+            "prompt2": prompt_2,
+            "prompt3": best_prompt_current_evolution.content,
+            "basic_prompt": basic_prompt.content,
+        }
 
-        resolution, judgement, _, usage, all_judgements = self._get_model_response(
-            filled_prompt,
-            demo_messages,
-            fn_check_for_annotation=partial(
-                self.annotation_handler.check_do_annotation,
-                generation=current_generation,
-                update_step=current_iteration,
-                evolution_step=1,
-            ),
-        )
-        self.log_evolution_step(
-            generation=current_generation,
-            evolution_step=1,
-            did_succeed=judgement in (Judgement.GOOD, Judgement.NONE),
-            num_bad_judgements=all_judgements.count(Judgement.BAD),
-            num_failed_judgements=all_judgements.count(Judgement.FAIL),
-            num_model_calls=len(all_judgements),
-            num_user_interactions=0,
-        )
-
-        self.log_evolution(
+        evolved_prompt, judgements, usage = self._evolve(
+            **prompt_format_kwargs,
             generation=current_generation,
             update_step=current_iteration,
-            total_update_step=current_generation * self.population_size
-            + current_iteration,
-            num_bad_judgements=all_judgements.count(Judgement.BAD),
-            num_failed_judgements=all_judgements.count(Judgement.FAIL),
-            num_good_judgements=all_judgements.count(Judgement.GOOD),
-            final_evolution_step=1,
-            num_model_calls=len(all_judgements),
         )
 
-        response = (
-            resolution.corrected_response
-            if resolution.corrected_response is not None
-            else resolution.original_response
-        )
-
-        evolved_prompt = self.parse_response(response)
-
-        if evolved_prompt is None:
-            logger.info(f"Could not extract prompt from response '{response}'.")
-        else:
+        if evolved_prompt is not None:
             logger.info(
-                "DE-evolved prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",
+                "Evolved (using '%s') prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",
+                self.__class__.shorthand,
                 prompt_1,
                 prompt_2,
                 best_prompt_current_evolution,
-                prompts_current_evolution[current_iteration],
+                basic_prompt,
                 evolved_prompt,
             )
 
-        return evolved_prompt, [judgement], usage
+        return evolved_prompt, judgements, usage
 
     @log_calls("Performing update for DE")
     def update(
@@ -756,7 +904,8 @@ class DifferentialEvolution(EvolutionAlgorithm):
         ]
         return population
 
-    def _get_prompt_template(self):
+    @property
+    def _prompt_template(self):
         if isinstance(
             self.task, (TextClassification, Summarization, QuestionAnswering)
         ):
@@ -775,186 +924,17 @@ class DifferentialEvolution(EvolutionAlgorithm):
                     )
                 ]
             )
-            return DE_PROMPT, prompt_with_demonstration_data
-        return DE_PROMPT
+            return ((DE_PROMPT, prompt_with_demonstration_data),)
+        return ((DE_PROMPT, None),)
 
 
 class DifferentialEvolutionWithCot(DifferentialEvolution):
-    """The differential algorithm using Chain-of-Thought (DE-CoT) implemented using LLMs."""
+    """The differential evolution using Chain-of-Thought (DE-CoT) implemented using LLMs."""
 
     shorthand = "de-cot"
 
-    @weave.op()
-    @log_calls("Performing prompt evolution using DE-CoT")
-    def evolve(
-        self,
-        prompt_1: str,
-        prompt_2: str,
-        *,
-        prompts_current_evolution: list[Prompt],
-        current_iteration: int,
-        current_generation: int,
-    ):
-        # DE needs best prompt for evolution
-        best_prompt_current_evolution = max(
-            prompts_current_evolution, key=lambda prompt: prompt.score
-        )
-
-        # list of evolution steps
-        evolutions_steps = []
-        # list (turns) of list (demonstrations)
-        template_demo = []
-        judgements: list[Judgement] = []
-        usage: ModelUsage = ModelUsage()
-        evolution_judgements = []
-        num_user_interactions = 0
-        for idx, (prompt, demo_messages) in enumerate(
-            self._get_prompt_template(), start=1
-        ):
-            if demo_messages is not None:
-                template_demo.extend(demo_messages)
-
-            messages_demos = []
-            if "static" in self.evolution_demo_source:
-                messages_demos += self.condense_messages(template_demo)
-            if "interactive" in self.evolution_demo_source:
-                messages_demos += self.evolution_model.build_demonstration_data(
-                    [
-                        (annotated_sample.input, annotated_sample.label)
-                        for annotated_sample in self.annotation_handler.get_annotations(
-                            evolution_step=idx
-                        )
-                    ]
-                )
-
-            filled_prompt = prompt.format(
-                prompt1=prompt_1,
-                prompt2=prompt_2,
-                prompt3=best_prompt_current_evolution,
-                basic_prompt=prompts_current_evolution[current_iteration],
-            )
-            evolutions_steps.append(
-                self.evolution_model._get_user_message(filled_prompt)
-            )
-            # TODO Shall we still use only a single turn containing all messages if we do not use demonstrations for evolution?
-            prompt = self.condense_messages(evolutions_steps, return_str=True)
-            resolution, judgement, recent_turn, usage, all_judgements = (
-                self._get_model_response(
-                    prompt,
-                    messages_demos,
-                    judge_history=evolutions_steps[:-1],
-                    fn_check_for_annotation=partial(
-                        self.annotation_handler.check_do_annotation,
-                        generation=current_generation,
-                        update_step=current_iteration,
-                        evolution_step=idx,
-                    ),
-                )
-            )
-            evolution_judgements += all_judgements
-
-            # If the response was modified, we add an annotation using the corrected response as the label
-            # TODO move to resolve_bad_response in _get_model_response (using callback)?
-            if resolution.corrected_response is not None:
-                self.annotation_handler.add_annotation(
-                    generation=current_generation,
-                    update_step=current_iteration,
-                    evolution_step=idx,
-                    prompt=prompt,
-                    label=resolution.corrected_response,
-                    incorrect_label=resolution.original_response,
-                )
-                user_interaction = True
-                num_user_interactions += 1
-            else:
-                user_interaction = False
-
-            self.log_evolution_step(
-                generation=current_generation,
-                evolution_step=idx,
-                did_succeed=judgement in (Judgement.GOOD, Judgement.NONE),
-                num_bad_judgements=all_judgements.count(Judgement.BAD),
-                num_failed_judgements=all_judgements.count(Judgement.FAIL),
-                num_model_calls=len(all_judgements),
-                num_user_interactions=int(user_interaction),
-            )
-
-            response = (
-                resolution.corrected_response
-                if resolution.corrected_response is not None
-                else resolution.original_response
-            )
-
-            logger.debug(
-                "Performed evolution (step %d) using DE-CoT:\n\tInputs: %s\n\tResponse: %s",
-                idx,
-                messages_demos + recent_turn,
-                response,
-            )
-
-            judgements.append(judgement)
-            if response is None:
-                break
-
-            evolutions_steps.append(
-                self.evolution_model._get_assistant_message(response)
-            )
-        self.log_evolution(
-            generation=current_generation,
-            update_step=current_iteration,
-            total_update_step=current_generation * self.population_size
-            + current_iteration,
-            num_bad_judgements=evolution_judgements.count(Judgement.BAD),
-            num_failed_judgements=evolution_judgements.count(Judgement.FAIL),
-            num_good_judgements=evolution_judgements.count(Judgement.GOOD),
-            final_evolution_step=idx,
-            num_model_calls=len(evolution_judgements),
-            num_user_interactions=num_user_interactions,
-        )
-
-        evolved_prompt = self.parse_response(response)
-
-        if evolved_prompt is None:
-            logger.info(f"Could not extract prompt from response '{response}'.")
-        else:
-            logger.info(
-                "DE-evolved prompts '%s', '%s' and '%s' with basic prompt '%s' into '%s'",
-                prompt_1,
-                prompt_2,
-                best_prompt_current_evolution,
-                prompts_current_evolution[current_iteration],
-                evolved_prompt,
-            )
-
-        return evolved_prompt, judgements, usage
-
-    def condense_messages(
-        self, messages: list[ChatMessages], return_str: bool = False
-    ) -> list[dict] | str:
-        if not messages:
-            if return_str:
-                return ""
-            return []
-
-        if messages[-1]["role"] == "assistant":
-            assistant_turn = messages[-1]
-            messages = messages[:-1]
-        else:
-            assistant_turn = None
-
-        user_turn = "\n\n".join(message["content"] for message in messages)
-        if return_str:
-            assert (
-                assistant_turn is None
-            ), "Cannot return string if most recent turn is from assistant."
-            return user_turn
-
-        messages = [self.evolution_model._get_user_message(user_turn)]
-        if assistant_turn is not None:
-            messages.append(assistant_turn)
-        return messages
-
-    def _get_prompt_template(self):
+    @property
+    def _prompt_template(self):
         if isinstance(
             self.task, (TextClassification, Summarization, QuestionAnswering)
         ):
@@ -978,4 +958,4 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
                 )
                 yield prompt_template, prompt_with_demonstration_data
         else:
-            yield from DE_COT_PROMPTS
+            return ((prompt, None) for prompt in DE_COT_PROMPTS)
