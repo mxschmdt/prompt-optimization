@@ -1,10 +1,11 @@
+from dataclasses import dataclass
 import json
 import logging
 import re
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from difflib import Differ
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Literal, Optional
 
 from rich.panel import Panel
 from rich.rule import Rule
@@ -60,34 +61,46 @@ class ResponseEditor(App):
         super().__init__()
 
     def compose(self) -> ComposeResult:
+        # the layout is as follows:
+        # 40% history + input
+        # 30% judge response
+        # at most 30% response for editing
+
         self.text_area = TextArea.code_editor(self.response, soft_wrap=True)
+
+        input_messages = ()
         if self.history is not None:
-            yield ScrollableContainer(
-                *(
-                    Collapsible(
-                        Static(message["content"]),
-                        title=message["role"],
-                        collapsed=True,
-                    )
-                    for message in self.history
-                )
-            )
-        yield ScrollableContainer(
-            *(
+            input_messages += tuple(
                 Collapsible(
                     Static(message["content"]),
                     title=message["role"],
-                    collapsed=False,
+                    collapsed=True,
                 )
-                for message in self.recent_turn
+                for message in self.history
             )
+        input_messages += tuple(
+            Collapsible(
+                Static(message["content"]),
+                title=message["role"],
+                collapsed=False,
+            )
+            for message in self.recent_turn
         )
+        yield ScrollableContainer(*input_messages)
 
-        yield ScrollableContainer(
+        judge_response_container = ScrollableContainer(
             Label(Panel(self.judge_response, title="Judge response")),
+        )
+        judge_response_container.styles.height = "30vh"
+        yield judge_response_container
+
+        response_container = ScrollableContainer(
             Label(Rule(title="Response to edit"), expand=True),
             self.text_area,
         )
+        response_container.styles.height = "30vh"
+        yield response_container
+
         yield Footer()
 
     async def action_skip(self):
@@ -140,6 +153,66 @@ def paraphrase_prompt(
     if return_only_unique_paraphrases:
         paraphrases = list(set(paraphrases))
     return paraphrases, total_usage
+
+
+@dataclass
+class AnnotatedSample:
+    input: str
+    label: str
+    incorrect_label: str
+
+
+class AnnotationHandler:
+    strategy: Literal[None, "simple"]
+    max_annotations: int
+    # keeps track of the positions of the annotated samples so that we can enforce the chosen strategy
+    annotated_samples: dict[tuple[int, ...], list[AnnotatedSample]]
+
+    def __init__(
+        self,
+        *,
+        strategy: str,
+        max_annotations: int = 5,
+    ):
+        self.strategy = strategy
+        self.max_annotations = max_annotations
+        self.annotated_samples = defaultdict(list)
+
+    def __len__(self) -> int:
+        return sum(len(samples) for samples in self.annotated_samples.values())
+
+    def check_do_annotation(self, identifier: tuple[int, ...]) -> bool:
+        if self.strategy is None:
+            # disable annotation
+            return False
+        if len(self) < self.max_annotations:
+            if self.strategy == "simple":
+                # for the simple strategy, we do annotations until we reach the limit
+                return True
+        return False
+
+    def add_annotation(
+        self,
+        *,
+        identifier: tuple[int, ...],
+        prompt: str,
+        label: str,
+        incorrect_label: str,
+    ):
+        self.annotated_samples[identifier].append(
+            AnnotatedSample(prompt, label, incorrect_label)
+        )
+
+    def get_annotations(self) -> list[AnnotatedSample]:
+        if self.strategy == "simple":
+            return [
+                sample
+                for samples in self.annotated_samples.values()
+                for sample in samples
+            ]
+        raise NotImplementedError(
+            f"Annotation strategy {self.strategy} not implemented."
+        )
 
 
 class PromptOptimization:
@@ -229,33 +302,27 @@ class PromptOptimization:
     def log_prompt(
         self,
         prompt: Prompt,
-        *,
-        generation: int,
-        update_step: int,
-        total_update_step: int,
+        **kwargs,
     ):
         if wandb.run is not None:
-            wandb.log(
-                {
-                    "prompts": wandb.Html(
-                        tabulate(
-                            (
-                                (prompt.content, prompt.score, prompt.meta["gen"])
-                                for prompt in self.all_prompts.values()
-                            ),
-                            tablefmt="html",
-                            headers=["Prompt", "Score", "Gen"],
-                            showindex=True,
-                        )
-                    ),
-                    # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
-                    f"validation/{self.task.metric_name}": prompt.score,
-                    "validation/score": prompt.score,
-                    "generation": generation,
-                    "update_step": update_step,
-                    "total_update_step": total_update_step,
-                },
-            )
+            dict_to_log = {
+                "prompts": wandb.Html(
+                    tabulate(
+                        (
+                            (prompt.content, prompt.score, prompt.meta["gen"])
+                            for prompt in self.all_prompts.values()
+                        ),
+                        tablefmt="html",
+                        headers=["Prompt", "Score", "Gen"],
+                        showindex=True,
+                    )
+                ),
+                # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
+                f"validation/{self.task.metric_name}": prompt.score,
+                "validation/score": prompt.score,
+            }
+            dict_to_log.update(kwargs)
+            wandb.log(dict_to_log)
 
     def add_prompt(
         self, prompt: str, parents: tuple[Prompt] | None, meta: PromptMeta
@@ -417,11 +484,12 @@ class PromptOptimization:
 
     def resolve_bad_response(
         self,
-        instruction: Prompt,
+        instruction: str,
         response: str,
         history: ChatMessages | None,
         recent_turn: ChatMessages | None,
         judge_response: str,
+        fn_check_for_annotation: Callable[[], bool] = None,
     ) -> JudgeResolution:
         # TODO add statistics
         match self.judge_action:
@@ -433,6 +501,14 @@ class PromptOptimization:
                 logger.info(f"Prompt judged as bad, skipping.")
                 return JudgeResolution(response, None, skip=True)
             case "correct":
+                assert (
+                    fn_check_for_annotation is not None
+                ), "Annotation Check Function required."
+                if not fn_check_for_annotation():
+                    logger.info(
+                        f"Asked for correction, but annotation limit reached. Will not ask for correction."
+                    )
+                    return JudgeResolution(response, None, skip=False)
                 # let user skip or correct the response in an interactive way
                 logger.info(f"Prompt judged as bad, letting user take action.")
                 editor = ResponseEditor(
@@ -509,4 +585,17 @@ argument_parser.add_argument(
     choices=["skip", "correct", "none"],
     default="none",
     help="The action to take when a prompt is judged as bad",
+)
+argument_parser.add_argument(
+    "--annotation-strategy",
+    type=str,
+    choices=["simple"],
+    default="simple",
+    help="The strategy to use for annotations.",
+)
+argument_parser.add_argument(
+    "--max-annotations",
+    type=int,
+    default=5,
+    help="The maximum number of annotations to collect.",
 )

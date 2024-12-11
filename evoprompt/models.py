@@ -132,13 +132,17 @@ class LLMModel(ABC):
     def build_demonstration_data(
         self,
         demonstrations: Iterable[tuple[str, str]],
-        instruction: list[str] | str | None,
+        instruction: list[str] | str | None = None,
         **kwargs,
     ) -> ChatMessages:
         if not isinstance(self, ChatModel):
             raise ValueError(
                 f"Model {self} does not support building demonstration data"
             )
+
+        demonstrations = list(demonstrations)
+        if not demonstrations:
+            return []
 
         if not isinstance(instruction, list):
             instruction = [instruction]
