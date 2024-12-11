@@ -19,7 +19,7 @@ import openai
 import weave
 from diskcache import Cache
 from llama_cpp.llama_chat_format import format_llama3
-from tenacity import retry, stop_after_attempt, wait_random_exponential
+from tenacity import retry, stop_after_attempt, wait_exponential_jitter
 
 from evoprompt.cli import argument_parser
 from evoprompt.opt_types import ModelUsage
@@ -91,7 +91,9 @@ class LLMModel(ABC):
                     cache = Cache(Path(".cache_dir", self.model_cache_key))
                     break
                 except sqlite3.OperationalError:
-                    logger.warning("Failed to open cache, retrying...", exc_info=True)
+                    logger.warning(
+                        "Failed to open cache, retrying...", exc_info=True
+                    )
                     time.sleep(random.random() * 5)
 
             @cache.memoize(typed=True, ignore=[0, "func"])
@@ -151,7 +153,9 @@ class LLMModel(ABC):
             demonstrations, instruction, fillvalue=instruction[-1]
         ):
             messages.extend(
-                self.build_input_data(input_, instruction=_instruction, **kwargs)[1]
+                self.build_input_data(
+                    input_, instruction=_instruction, **kwargs
+                )[1]
             )
             messages.append(self._get_assistant_message(output))
         return messages
@@ -160,7 +164,9 @@ class LLMModel(ABC):
         self, input_: str, instruction: str | None = None, **kwargs
     ) -> ChatMessages:
         return instruction, [
-            self._get_user_message(input_ if input_ is not None else instruction)
+            self._get_user_message(
+                input_ if input_ is not None else instruction
+            )
         ]
 
     def _get_prediction_prefix(self):
@@ -228,10 +234,14 @@ class LLMModel(ABC):
                 else:
                     yield k, v
 
-        ignore_cache_kwargs: list[str] | None = kwargs.pop("ignore_cache_kwargs", None)
+        ignore_cache_kwargs: list[str] | None = kwargs.pop(
+            "ignore_cache_kwargs", None
+        )
         if ignore_cache_kwargs is not None:
             kwargs = {
-                k: v for k, v in iter_dict(kwargs) if k not in ignore_cache_kwargs
+                k: v
+                for k, v in iter_dict(kwargs)
+                if k not in ignore_cache_kwargs
             }
 
         unique_options_key = json.dumps(
@@ -296,7 +306,9 @@ class Llama(LLMModel):
         )
 
         ignore_cache_kwargs = (
-            ignore_cache_kwargs.copy() if ignore_cache_kwargs is not None else []
+            ignore_cache_kwargs.copy()
+            if ignore_cache_kwargs is not None
+            else []
         )
 
         if llama_path is not None:
@@ -313,7 +325,9 @@ class Llama(LLMModel):
                 filename=llama_model_file,
                 **model_kwargs,
             )
-            self._model_name = Path(llama_model, llama_model_file).with_suffix("")
+            self._model_name = Path(llama_model, llama_model_file).with_suffix(
+                ""
+            )
 
         # pass all arguments to super constructor which should be taken into account for caching
         # needs to be called after model is initialized
@@ -339,7 +353,9 @@ class Llama(LLMModel):
             "prompt": prompt,
             "grammar": grammar,
             "stop": stop,
-            "max_tokens": max_tokens if max_tokens is not None else self.max_tokens,
+            "max_tokens": (
+                max_tokens if max_tokens is not None else self.max_tokens
+            ),
         }
         if use_randomness:
             if temperature is None:
@@ -423,7 +439,9 @@ class ChatModel:
         **kwargs,
     ) -> tuple[str, ChatMessages | None, ChatMessages, ModelUsage]:
         if messages is None:
-            assert prompt is not None, "Either messages or prompt must be provided"
+            assert (
+                prompt is not None
+            ), "Either messages or prompt must be provided"
             messages = [self._get_user_message(prompt)]
 
         # we prepend the history to the messages
@@ -478,7 +496,9 @@ class LlamaChat(ChatModel, Llama):
             "messages": messages,
             "grammar": grammar,
             "stop": stop,
-            "max_tokens": max_tokens if max_tokens is not None else self.max_tokens,
+            "max_tokens": (
+                max_tokens if max_tokens is not None else self.max_tokens
+            ),
         }
         if use_randomness:
             if temperature is None:
@@ -516,7 +536,11 @@ class HfChat(ChatModel, LLMModel):
             pass
 
             def run_single(
-                self, inputs, preprocess_params, forward_params, postprocess_params
+                self,
+                inputs,
+                preprocess_params,
+                forward_params,
+                postprocess_params,
             ):
                 model_inputs = self.preprocess(inputs, **preprocess_params)
                 model_outputs = self.forward(model_inputs, **forward_params)
@@ -544,14 +568,18 @@ class HfChat(ChatModel, LLMModel):
         if "do_sample" in kwargs:
             model_kwargs["do_sample"] = kwargs.pop("do_sample")
         ignore_cache_kwargs = (
-            ignore_cache_kwargs.copy() if ignore_cache_kwargs is not None else []
+            ignore_cache_kwargs.copy()
+            if ignore_cache_kwargs is not None
+            else []
         )
         # torch.dtype is not JSON serializable therefore we ignore it
         ignore_cache_kwargs.extend(["torch_dtype"])
 
         # pass all arguments to super constructor which should be taken into account for caching
         super().__init__(
-            cache_kwargs=model_kwargs, ignore_cache_kwargs=ignore_cache_kwargs, **kwargs
+            cache_kwargs=model_kwargs,
+            ignore_cache_kwargs=ignore_cache_kwargs,
+            **kwargs,
         )
 
         # initialize model
@@ -584,7 +612,9 @@ class HfChat(ChatModel, LLMModel):
         model_call_kwargs = {
             "text_inputs": messages,
             "stop": stop,
-            "max_new_tokens": max_tokens if max_tokens is not None else self.max_tokens,
+            "max_new_tokens": (
+                max_tokens if max_tokens is not None else self.max_tokens
+            ),
         }
         if use_randomness:
             if temperature is None:
@@ -673,7 +703,9 @@ class OpenAIChat(ChatModel, LLMModel):
         )
 
     @retry(
-        wait=wait_random_exponential(min=1, max=60), stop=stop_after_attempt(6)
+        wait=wait_exponential_jitter(initial=1, max=120),
+        stop=stop_after_attempt(6),
+        reraise=True,
     )
     def _create_completion(
         self,
@@ -691,7 +723,9 @@ class OpenAIChat(ChatModel, LLMModel):
             "model": self.model_name,
             "messages": messages,
             "stop": stop,
-            "max_tokens": max_tokens if max_tokens is not None else self.max_tokens,
+            "max_tokens": (
+                max_tokens if max_tokens is not None else self.max_tokens
+            ),
         }
         if use_randomness:
             if temperature is None:
@@ -714,7 +748,9 @@ class OpenAIChat(ChatModel, LLMModel):
     @classmethod
     def register_arguments(cls, parser: ArgumentParser):
         group = parser.add_argument_group("OpenAI model arguments")
-        group.add_argument("--openai-model", "-m", type=str, default="gpt-3.5-turbo")
+        group.add_argument(
+            "--openai-model", "-m", type=str, default="gpt-3.5-turbo"
+        )
 
     @property
     def model_name(self):
