@@ -20,13 +20,18 @@ def get_optimizer_class(name: str) -> type[EvolutionAlgorithm]:
 
 
 argument_parser.add_argument(
-    "--evolution-algorithm", "-a", type=str, choices=optimizers.keys(), default="ga"
+    "--evolution-algorithm",
+    "-a",
+    type=str,
+    choices=optimizers.keys(),
+    default="ga",
 )
 argument_parser.add_argument(
     "--evolution-demo-source",
     type=str,
     nargs="+",
     choices=["static", "interactive"],
+    default=[],
     help="Whether to use static or interactive demos for the evolution.",
 )
 argument_parser.add_argument(
