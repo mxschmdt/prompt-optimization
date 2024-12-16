@@ -199,17 +199,18 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 template_demo.extend(demo_messages)
 
             messages_demos = []
-            if "static" in self.evolution_demo_source:
-                messages_demos += self.condense_messages(template_demo)
-            if "interactive" in self.evolution_demo_source:
-                messages_demos += self.evolution_model.build_demonstration_data(
-                    [
-                        (annotated_sample.input, annotated_sample.label)
-                        for annotated_sample in self.annotation_handler.get_annotations(
-                            evolution_step=idx
-                        )
-                    ]
-                )
+            if self.evolution_demo_source is not None:
+                if "static" in self.evolution_demo_source:
+                    messages_demos += self.condense_messages(template_demo)
+                if "interactive" in self.evolution_demo_source:
+                    messages_demos += self.evolution_model.build_demonstration_data(
+                        [
+                            (annotated_sample.input, annotated_sample.label)
+                            for annotated_sample in self.annotation_handler.get_annotations(
+                                evolution_step=idx
+                            )
+                        ]
+                    )
 
             filled_prompt = prompt.format(**prompt_format_kwargs)
             evolutions_steps.append(
