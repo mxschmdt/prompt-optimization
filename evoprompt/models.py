@@ -44,24 +44,23 @@ class LLMModel(ABC):
         LLMModel.registered_models[cls.__name__.lower()] = cls
         cls.register_arguments(argument_parser)
 
-    @classmethod
-    def get_model(cls, name: str, **kwargs):
+    def get_model(name: str, **kwargs):
         if name not in LLMModel.registered_models:
             raise ValueError(
                 f"Model {name} does not exist; avilable models: {list(LLMModel.registered_models.keys())}"
             )
 
-        key = cls.get_hash_from_kwargs(**kwargs)
+        key = LLMModel.get_hash_from_kwargs(name=name, **kwargs)
         # check if model is already loaded
-        if cls in LLMModel.loaded_models:
-            model, model_key = LLMModel.loaded_models[cls]
+        if name in LLMModel.loaded_models:
+            model, model_key = LLMModel.loaded_models[name]
             if model_key != key:
                 raise ValueError(
                     f"Model {model} is already loaded with different arguments"
                 )
         else:
             model = LLMModel.registered_models[name](**kwargs)
-            LLMModel.loaded_models[cls] = (model, key)
+            LLMModel.loaded_models[name] = (model, key)
         return model
 
     def __init__(
