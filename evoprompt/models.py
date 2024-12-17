@@ -692,7 +692,7 @@ class OpenAIChat(ChatModel, LLMModel):
     ) -> None:
         # initialize client for API calls
         # TODO set API key, project etc. via keyword arguments?
-        self.openai_client = openai.OpenAI()
+        self.openai_client = openai.OpenAI(max_retries=0)
         self._model_name = openai_model
 
         super().__init__(
@@ -702,7 +702,7 @@ class OpenAIChat(ChatModel, LLMModel):
         )
 
     @retry(
-        wait=wait_exponential_jitter(initial=1, max=120),
+        wait=wait_exponential_jitter(initial=2, max=120),
         stop=stop_after_attempt(6),
         reraise=True,
     )
