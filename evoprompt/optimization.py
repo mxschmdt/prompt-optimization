@@ -15,11 +15,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import ScrollableContainer
 from textual.widgets import Collapsible, Footer, Label, Static, TextArea
-
-if sys.stdout.isatty():
-    from tqdm import tqdm, trange
-else:
-    tqdm = trange = lambda x, *args, **kwargs: x
+from tqdm import tqdm, trange
 
 import wandb
 from evoprompt.cli import argument_parser
@@ -44,7 +40,9 @@ PARAPHRASE_PROMPT = """You are given an instruction that describes a task. Write
 class ResponseEditor(App):
     BINDINGS = [
         Binding(
-            key="ctrl+s", action="quit", description="Finish Editing & Save Prompt"
+            key="ctrl+s",
+            action="quit",
+            description="Finish Editing & Save Prompt",
         ),
         Binding(key="ctrl+n", action="skip", description="Skip Prompt"),
     ]
@@ -150,7 +148,9 @@ def paraphrase_prompt(
             # add paraphrase only if unique_paraphrases==True and (if not already present or if the attempts run out)
             paraphrases.append(paraphrase)
 
-    assert len(paraphrases) == n, "Requested %d paraphrases, but %d were generated." % (
+    assert (
+        len(paraphrases) == n
+    ), "Requested %d paraphrases, but %d were generated." % (
         n,
         len(paraphrases),
     )
@@ -247,7 +247,9 @@ class PromptOptimization:
 
         self.judge_action = run_options["judge_action"]
 
-    def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
+    def evaluate_prompt(
+        self, prompt: str, parents: tuple[Prompt] | None = None
+    ):
         parent_histories = (
             [parent.evaluation_history for parent in parents]
             if parents is not None
@@ -255,7 +257,9 @@ class PromptOptimization:
         )
         return self.task.evaluate_validation(prompt, parent_histories)
 
-    def get_initial_prompts(self, num_initial_prompts: int, debug: bool = False):
+    def get_initial_prompts(
+        self, num_initial_prompts: int, debug: bool = False
+    ):
         # this implements the para_topk algorithm from https://github.com/beeevita/EvoPrompt
         base_prompts, base_prompts_sources = self.task.base_prompts
         if debug:
@@ -265,7 +269,7 @@ class PromptOptimization:
         logger.info("Evaluating base prompts.")
         evaluation_results = [
             self.evaluate_prompt(prompt, None)
-            for prompt in tqdm(base_prompts, desc="base prompts")
+            for prompt in tqdm(base_prompts, desc="base prompts", disable=None)
         ]
 
         # take at most half of the best prompts
@@ -373,7 +377,7 @@ class PromptOptimization:
         self.total_evaluation_usage = ModelUsage()
         self.total_evolution_usage = ModelUsage()
         self.iterations_pbar = trange(
-            1, num_iterations + 1, desc="iterations", leave=True
+            1, num_iterations + 1, desc="iterations", leave=True, disable=None
         )
 
         self.run_directory, self.run_name = initialize_run_directory(
@@ -398,7 +402,9 @@ class PromptOptimization:
 
         # log initial population
         for i, prompt in enumerate(self.P[0]):
-            self.log_prompt(prompt, generation=0, update_step=i, total_update_step=i)
+            self.log_prompt(
+                prompt, generation=0, update_step=i, total_update_step=i
+            )
 
         self.save_snapshot()
 
@@ -409,7 +415,8 @@ class PromptOptimization:
                     "all_prompts": self.all_prompts,
                     "family_tree": self.family_tree,
                     "P": [
-                        [prompt.id for prompt in population] for population in self.P
+                        [prompt.id for prompt in population]
+                        for population in self.P
                     ],
                     "T": self.family_tree,
                     "N": self.iterations_pbar.n,
@@ -529,7 +536,8 @@ class PromptOptimization:
                     logger.info("User skipped prompt.")
                 else:
                     delta = Differ().compare(
-                        response.splitlines(), editor.modified_response.splitlines()
+                        response.splitlines(),
+                        editor.modified_response.splitlines(),
                     )
                     delta = [
                         line

@@ -9,11 +9,7 @@ from functools import partial
 from typing import Any, Callable
 
 import weave
-
-if sys.stdout.isatty():
-    from tqdm import trange
-else:
-    trange = lambda *args, **kwargs: range(*args)
+from tqdm import trange
 
 import wandb
 from evoprompt.evolution.template_de import (
@@ -77,7 +73,9 @@ class EvolutionAnnotationHandler:
         self.max_annotations_per_evolution = max_annotations_per_evolution
 
     def __len__(self):
-        return sum(len(handler) for handler in self.annotation_handlers.values())
+        return sum(
+            len(handler) for handler in self.annotation_handlers.values()
+        )
 
     def check_do_annotation(
         self, generation: int, update_step: int, evolution_step: int
@@ -89,7 +87,11 @@ class EvolutionAnnotationHandler:
             # for the simple strategy, we do annotations until we reach the limit, and optionally limit the number of annotations per evolution
             if len(self) < self.max_annotations:
                 if self.max_annotations_per_evolution is None or (
-                    len(self.get_annotations_for_evolution(generation, update_step))
+                    len(
+                        self.get_annotations_for_evolution(
+                            generation, update_step
+                        )
+                    )
                     < self.max_annotations_per_evolution
                 ):
                     return True
@@ -121,7 +123,9 @@ class EvolutionAnnotationHandler:
     def get_annotations(self, evolution_step: int):
         if self.strategy == "simple":
             return self.annotation_handlers[evolution_step].get_annotations()
-        raise NotImplementedError(f"Strategy '{self.strategy}' is not implemented.")
+        raise NotImplementedError(
+            f"Strategy '{self.strategy}' is not implemented."
+        )
 
     def get_annotations_for_evolution(self, generation: int, update_step: int):
         return [
@@ -157,7 +161,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         self.annotation_handler = EvolutionAnnotationHandler(
             strategy=run_options["annotation_strategy"],
             max_annotations=run_options["max_annotations"],
-            max_annotations_per_evolution=run_options["max_annotations_per_evolution"],
+            max_annotations_per_evolution=run_options[
+                "max_annotations_per_evolution"
+            ],
         )
 
     @log_calls("Performing selection")
@@ -193,7 +199,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             generation=current_generation,
         )
 
-    def _evolve(self, generation: int, update_step: int, **prompt_format_kwargs):
+    def _evolve(
+        self, generation: int, update_step: int, **prompt_format_kwargs
+    ):
         # list of evolution steps
         evolutions_steps = []
         # list (turns) of list (demonstrations)
@@ -203,7 +211,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         evolution_judgements = []
         num_user_interactions = 0
         prompt_templates = list(self._prompt_template)
-        for idx, (prompt, demo_messages) in enumerate(prompt_templates, start=1):
+        for idx, (prompt, demo_messages) in enumerate(
+            prompt_templates, start=1
+        ):
             if demo_messages is not None:
                 template_demo.extend(demo_messages)
 
@@ -539,7 +549,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
         self.init_run(self.population_size, num_iterations, debug=debug)
         # log metrics to wandb
-        self.log_iteration(0, prompts=self.P[0], num_failed_automatic_evolutions=0)
+        self.log_iteration(
+            0, prompts=self.P[0], num_failed_automatic_evolutions=0
+        )
 
         with weave.attributes({"run_name": self.run_name}):
 
@@ -553,7 +565,12 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
                 new_evolutions = []
                 num_failed_automatic_evolutions = 0
-                for i in trange(self.population_size, desc="updates", leave=False):
+                for i in trange(
+                    self.population_size,
+                    desc="updates",
+                    leave=False,
+                    disable=None,
+                ):
                     # for both GA and DE we start with two parent prompts
                     pr1, pr2 = self.select(self.P[t - 1])
 
@@ -627,7 +644,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             self.save_snapshot()
             # Line 8: Return the best prompt, p∗, among the final population PT:
             # p∗ ← argmaxp∈PT f(p, D)
-            p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
+            p = max(
+                self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score
+            )
             logger.info(
                 "Best prompt with score %.2f: %s (Source: %s - Gen: %d)",
                 p.score,
@@ -669,23 +688,32 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         fn_check_for_annotation: Callable[[], bool] = None,
     ):
         num_tries = 0
-        max_tries = max_tries if max_tries is not None else self.max_generation_tries
+        max_tries = (
+            max_tries if max_tries is not None else self.max_generation_tries
+        )
         responses = []
         while num_tries < max_tries:
             num_tries += 1
             # TODO allow using temperature scheduling
-            response, _, recent_turn, usage = self.evolution_model.create_completion(
-                system_message=SYSTEM_MESSAGE,
-                prompt=prompt,
-                history=demo_messages,
-                stop=None,
-                use_randomness=True,
-                # temperature=
+            response, _, recent_turn, usage = (
+                self.evolution_model.create_completion(
+                    system_message=SYSTEM_MESSAGE,
+                    prompt=prompt,
+                    history=demo_messages,
+                    stop=None,
+                    use_randomness=True,
+                    # temperature=
+                )
             )
 
             if disable_judge:
                 # return first response without judging
-                return JudgeResolution(response), Judgement.NONE, recent_turn, usage
+                return (
+                    JudgeResolution(response),
+                    Judgement.NONE,
+                    recent_turn,
+                    usage,
+                )
 
             judge_response, judgement = self.judge_response(
                 prompt, response, history=judge_history
@@ -770,7 +798,10 @@ class GeneticAlgorithm(EvolutionAlgorithm):
 
     @log_calls("Performing update for GA")
     def update(
-        self, *, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
+        self,
+        *,
+        prompts_current_evolution: list[Prompt],
+        new_evolutions: list[Prompt],
     ):
         # EVOPROMPT iteratively generates new candidate prompts and assesses each prompt
         # using a development set, denoted as D, to obtain a score that quantifies the
@@ -832,13 +863,17 @@ class GeneticAlgorithmWithCot(GeneticAlgorithm):
             for prompt_template, demonstration_data_item in zip(
                 GA_COT_PROMPTS, demonstration_data
             ):
-                prompt_with_demonstration_data = self.build_demonstration_prompt(
-                    [
-                        (
-                            prompt_template.format(**demonstration_data_item),
-                            demonstration_data_item["response"],
-                        )
-                    ]
+                prompt_with_demonstration_data = (
+                    self.build_demonstration_prompt(
+                        [
+                            (
+                                prompt_template.format(
+                                    **demonstration_data_item
+                                ),
+                                demonstration_data_item["response"],
+                            )
+                        ]
+                    )
                 )
                 yield prompt_template, prompt_with_demonstration_data
         else:
@@ -897,14 +932,18 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
     @log_calls("Performing update for DE")
     def update(
-        self, *, prompts_current_evolution: list[Prompt], new_evolutions: list[Prompt]
+        self,
+        *,
+        prompts_current_evolution: list[Prompt],
+        new_evolutions: list[Prompt],
     ):
         # for DE we keep the evolved prompt if it is better than the basic prompt, and use the basic prompt otherwise
         assert len(prompts_current_evolution) == len(new_evolutions)
         population = [
             (
                 new_prompt
-                if new_prompt is not None and new_prompt.score > current_prompt.score
+                if new_prompt is not None
+                and new_prompt.score > current_prompt.score
                 else current_prompt
             )
             for current_prompt, new_prompt in zip(
@@ -957,13 +996,17 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             for prompt_template, demonstration_data_item in zip(
                 DE_COT_PROMPTS, demonstration_data
             ):
-                prompt_with_demonstration_data = self.build_demonstration_prompt(
-                    [
-                        (
-                            prompt_template.format(**demonstration_data_item),
-                            demonstration_data_item["response"],
-                        )
-                    ]
+                prompt_with_demonstration_data = (
+                    self.build_demonstration_prompt(
+                        [
+                            (
+                                prompt_template.format(
+                                    **demonstration_data_item
+                                ),
+                                demonstration_data_item["response"],
+                            )
+                        ]
+                    )
                 )
                 yield prompt_template, prompt_with_demonstration_data
         else:

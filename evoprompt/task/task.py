@@ -9,11 +9,7 @@ from typing import Any, Iterable, Literal
 import weave
 from datasets import Dataset, load_dataset
 from llama_cpp import LlamaGrammar
-
-if sys.stdout.isatty():
-    from tqdm import tqdm
-else:
-    tqdm = lambda x, *args, **kwargs: x
+from tqdm import tqdm
 
 from evoprompt.models import ChatMessage, ChatMessages, LLMModel
 from evoprompt.opt_types import ModelUsage, PromptSource
@@ -109,14 +105,16 @@ class ParentBaselineBasedStopping(EarlyStoppingMonitor):
         if self.num_calls < self.start_after:
             return False
 
-        parent_values = [  # get the metric value of the parents at the current step
-            (
-                parent_history[self.num_calls - 1]
-                if len(parent_history) >= self.num_calls
-                else parent_history[-1]  # extend with last value
-            )
-            for parent_history in self.parent_histories
-        ]
+        parent_values = (
+            [  # get the metric value of the parents at the current step
+                (
+                    parent_history[self.num_calls - 1]
+                    if len(parent_history) >= self.num_calls
+                    else parent_history[-1]  # extend with last value
+                )
+                for parent_history in self.parent_histories
+            ]
+        )
         self.improvement_memory.append(
             score - max(parent_values)  # compare with the best parent
         )
@@ -168,7 +166,9 @@ class SimpleStrategy(EvaluationStrategy):
     def get_dataset_iterator(
         self, dataset: Dataset, parent_histories: ParentHistories | None
     ):
-        return tqdm(dataset, desc="evaluating prompt", leave=False)
+        return tqdm(
+            dataset, desc="evaluating prompt", leave=False, disable=None
+        )
 
     def should_stop(self, score: float) -> bool:
         return False
@@ -227,7 +227,9 @@ class HardestFirstStrategy(ShortestFirstStrategy):
 
         # we use a forced improvement based stopping criterion to stop the
         # evaluation when the model does just as bad as the parents on the hardest samples
-        num_hard_samples = len(list(filter(lambda x: x <= 0, average_metric_changes)))
+        num_hard_samples = len(
+            list(filter(lambda x: x <= 0, average_metric_changes))
+        )
         self.early_stopping = ForcedImprovementBasedStopping(
             patience=num_hard_samples, minimum_score_improvement=0.001
         )
@@ -279,7 +281,9 @@ class Task(metaclass=ABCMeta):
         self.force_task_input_prefix = False
         self.force_task_prediction_prefix = False
 
-        self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(self)
+        self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(
+            self
+        )
         logger.info(
             f"using evaluation strategy: {self.evaluation_strategy.__class__.__name__}"
         )
@@ -298,14 +302,14 @@ class Task(metaclass=ABCMeta):
         )
 
         if self.debug and len(self.validation_dataset) > 10:
-            self.validation_dataset = self.validation_dataset.shuffle(42).select(
-                range(10)
-            )
+            self.validation_dataset = self.validation_dataset.shuffle(
+                42
+            ).select(range(10))
         elif len(self.validation_dataset) > 200:
             # NOTE currently we select a subset as validation set
-            self.validation_dataset = self.validation_dataset.shuffle(42).select(
-                range(200)
-            )
+            self.validation_dataset = self.validation_dataset.shuffle(
+                42
+            ).select(range(200))
 
         self.test_dataset = self.load_test_set(test_dataset, test_split)
         if self.debug and len(self.test_dataset) > 5:
@@ -391,7 +395,9 @@ class Task(metaclass=ABCMeta):
             )
             results.append(result)
             current_metric = self._aggregate_result(results)
-            dataset_iterator.set_postfix({self.metric_name: f"{current_metric:.2f}"})
+            dataset_iterator.set_postfix(
+                {self.metric_name: f"{current_metric:.2f}"}
+            )
             evaluation_usage += usage
             evaluation_history.append(current_metric)
             if not no_early_stopping and self.evaluation_strategy.should_stop(
@@ -402,7 +408,11 @@ class Task(metaclass=ABCMeta):
                 )
                 break
 
-        return self._aggregate_result(results), evaluation_usage, evaluation_history
+        return (
+            self._aggregate_result(results),
+            evaluation_usage,
+            evaluation_history,
+        )
 
     @weave.op()
     def predict(
@@ -412,7 +422,9 @@ class Task(metaclass=ABCMeta):
         # TODO grammar also depends on prompt and vice-versa -> what are good labels?
         # build prompt for current sample
         system_message, prompt_for_datum = self.build_prompt_input(
-            datum, instruction, use_prediction_prefix=self.force_task_prediction_prefix
+            datum,
+            instruction,
+            use_prediction_prefix=self.force_task_prediction_prefix,
         )
         logger.debug(
             f"==== Task Prediction ====\nSystem message:\n\t{system_message}\nPrompt for datum:\n\t{prompt_for_datum}\nHistory:\n\t{history}"
@@ -486,7 +498,9 @@ class Task(metaclass=ABCMeta):
 
     @abstractmethod
     # This method is needed for the demonstration examples.
-    def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str: ...
+    def _get_gold_label_generation_for_datum(
+        self, datum: DatasetDatum
+    ) -> str: ...
 
     @abstractmethod
     def _aggregate_result(self, results: list) -> float: ...
