@@ -1,4 +1,5 @@
 import logging
+import sys
 from abc import ABCMeta, abstractmethod
 from collections import deque
 from dataclasses import KW_ONLY, dataclass
@@ -8,7 +9,11 @@ from typing import Any, Iterable, Literal
 import weave
 from datasets import Dataset, load_dataset
 from llama_cpp import LlamaGrammar
-from tqdm import tqdm
+
+if sys.stdout.isatty():
+    from tqdm import tqdm
+else:
+    tqdm = lambda x, *args, **kwargs: x
 
 from evoprompt.models import ChatMessage, ChatMessages, LLMModel
 from evoprompt.opt_types import ModelUsage, PromptSource

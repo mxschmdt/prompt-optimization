@@ -1,14 +1,19 @@
-from collections import defaultdict
-from functools import partial
 import logging
 import random
 import re
+import sys
 from abc import ABCMeta, abstractmethod
+from collections import defaultdict
 from collections.abc import Iterable
+from functools import partial
 from typing import Any, Callable
 
 import weave
-from tqdm import trange
+
+if sys.stdout.isatty():
+    from tqdm import trange
+else:
+    trange = lambda *args, **kwargs: range(*args)
 
 import wandb
 from evoprompt.evolution.template_de import (
@@ -33,7 +38,11 @@ from evoprompt.evolution.template_ga_cot import (
 )
 from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import JudgeResolution, ModelUsage, Prompt
-from evoprompt.optimization import AnnotationHandler, Judgement, PromptOptimization
+from evoprompt.optimization import (
+    AnnotationHandler,
+    Judgement,
+    PromptOptimization,
+)
 from evoprompt.task import Task
 from evoprompt.task.question_answering import QuestionAnswering
 from evoprompt.task.simplification import Simplification

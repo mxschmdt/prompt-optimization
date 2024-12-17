@@ -1,8 +1,9 @@
-from dataclasses import dataclass
 import json
 import logging
 import re
+import sys
 from collections import OrderedDict, defaultdict
+from dataclasses import dataclass
 from difflib import Differ
 from pathlib import Path
 from typing import Any, Callable, Literal, Optional
@@ -14,14 +15,18 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import ScrollableContainer
 from textual.widgets import Collapsible, Footer, Label, Static, TextArea
-from tqdm import tqdm, trange
+
+if sys.stdout.isatty():
+    from tqdm import tqdm, trange
+else:
+    tqdm = trange = lambda x, *args, **kwargs: x
 
 import wandb
 from evoprompt.cli import argument_parser
 from evoprompt.models import ChatMessages, LLMModel
 from evoprompt.opt_types import (
-    JudgeResolution,
     Judgement,
+    JudgeResolution,
     ModelUsage,
     OptTypeEncoder,
     Prompt,
