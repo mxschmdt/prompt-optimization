@@ -245,7 +245,7 @@ class PromptOptimization:
         self.judge_model = judge_model
         self.run_options = run_options
 
-        self.judge_action = run_options["judge_action"]
+        self.judge_action = "none"
 
     def evaluate_prompt(
         self, prompt: str, parents: tuple[Prompt] | None = None
@@ -501,7 +501,7 @@ class PromptOptimization:
         history: ChatMessages | None,
         recent_turn: ChatMessages | None,
         judge_response: str,
-        fn_check_for_annotation: Callable[[], bool] = None,
+        fn_check_for_annotation: Callable[[], bool],
     ) -> JudgeResolution:
         # TODO add statistics
         match self.judge_action:

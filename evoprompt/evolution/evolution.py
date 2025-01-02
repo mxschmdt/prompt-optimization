@@ -433,6 +433,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         *,
         prompts: list[Prompt],
         num_failed_automatic_evolutions: int,
+        iteration_try_for_generation: int,
     ):
         if wandb.run is not None:
             best_prompt = max(prompts, key=lambda prompt: prompt.score)
@@ -443,6 +444,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     "validation/avg_prompt": prompt_score_avg,
                     "iteration": iteration,
                     "num_failed_automatic_evolutions": num_failed_automatic_evolutions,
+                    "iteration_try_for_generation": iteration_try_for_generation,
                 },
             )
 
@@ -550,7 +552,10 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         self.init_run(self.population_size, num_iterations, debug=debug)
         # log metrics to wandb
         self.log_iteration(
-            0, prompts=self.P[0], num_failed_automatic_evolutions=0
+            0,
+            prompts=self.P[0],
+            num_failed_automatic_evolutions=0,
+            iteration_try_for_generation=0,
         )
 
         with weave.attributes({"run_name": self.run_name}):
@@ -563,12 +568,25 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 # if the iteration does not improve over the previous generation, we rerun the iteration with human feedback
                 # TODO: what to do if the iteration does not improve over the previous generation even with human feedback?
                 # this design allows us to introduce a `max_human_feedback_iterations` parameter if needed
+
                 iteration_try_for_generation = 0
                 iteration_has_improved = False
                 while (
                     not iteration_has_improved
                     and iteration_try_for_generation < 2
                 ):
+                    if (
+                        self.run_options["judge_action"] != "correct"
+                        or iteration_try_for_generation > 0
+                    ):
+                        self.judge_action = self.run_options["judge_action"]
+                    else:
+                        # the user-chosen judge action is "correct" but this is the first iteration, so we use "skip"
+                        # and check if user interaction is neccessary at all or if we can improve the prompt without it
+                        # this is a proxy for an oracle that could tell us if the current iteration will improve over the previous generation
+                        # but since no such oracle exists, we need to run the iteration twice in that case
+                        self.judge_action = "skip"
+
                     prompts_current_evolution = self.P[t - 1]
 
                     new_evolutions = []
@@ -651,12 +669,14 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                             t,
                         )
 
-                # log metrics to wandb
-                self.log_iteration(
-                    t,
-                    prompts=new_population,
-                    num_failed_automatic_evolutions=num_failed_automatic_evolutions,
-                )
+                    # log metrics to wandb
+                    self.log_iteration(
+                        t,
+                        prompts=new_population,
+                        num_failed_automatic_evolutions=num_failed_automatic_evolutions,
+                        iteration_try_for_generation=iteration_try_for_generation,
+                    )
+                    iteration_try_for_generation += 1
 
                 # store new generation
                 self.P.append(new_population)
