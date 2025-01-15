@@ -657,7 +657,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     )
 
                     best_score = lambda population: max(
-                        population, key=lambda prompt: prompt.score
+                        prompt.score for prompt in population
                     )
 
                     iteration_has_improved = best_score(
