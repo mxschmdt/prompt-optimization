@@ -568,7 +568,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         # and check if user interaction is neccessary at all or if we can improve the prompt without it
                         # this is a proxy for an oracle that could tell us if the current iteration will improve over the previous generation
                         # but since no such oracle exists, we need to run the iteration twice in that case
-                        self.judge_action = "skip"
+                        self.judge_action = "none"
 
                     prompts_current_evolution = self.P[t - 1]
 
