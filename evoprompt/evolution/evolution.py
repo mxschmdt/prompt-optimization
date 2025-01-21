@@ -73,9 +73,7 @@ class EvolutionAnnotationHandler:
         self.max_annotations_per_evolution = max_annotations_per_evolution
 
     def __len__(self):
-        return sum(
-            len(handler) for handler in self.annotation_handlers.values()
-        )
+        return sum(len(handler) for handler in self.annotation_handlers.values())
 
     def check_do_annotation(
         self, generation: int, update_step: int, evolution_step: int
@@ -87,11 +85,7 @@ class EvolutionAnnotationHandler:
             # for the simple strategy, we do annotations until we reach the limit, and optionally limit the number of annotations per evolution
             if len(self) < self.max_annotations:
                 if self.max_annotations_per_evolution is None or (
-                    len(
-                        self.get_annotations_for_evolution(
-                            generation, update_step
-                        )
-                    )
+                    len(self.get_annotations_for_evolution(generation, update_step))
                     < self.max_annotations_per_evolution
                 ):
                     return True
@@ -123,9 +117,7 @@ class EvolutionAnnotationHandler:
     def get_annotations(self, evolution_step: int):
         if self.strategy == "simple":
             return self.annotation_handlers[evolution_step].get_annotations()
-        raise NotImplementedError(
-            f"Strategy '{self.strategy}' is not implemented."
-        )
+        raise NotImplementedError(f"Strategy '{self.strategy}' is not implemented.")
 
     def get_annotations_for_evolution(self, generation: int, update_step: int):
         return [
@@ -161,9 +153,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         self.annotation_handler = EvolutionAnnotationHandler(
             strategy=run_options["annotation_strategy"],
             max_annotations=run_options["max_annotations"],
-            max_annotations_per_evolution=run_options[
-                "max_annotations_per_evolution"
-            ],
+            max_annotations_per_evolution=run_options["max_annotations_per_evolution"],
         )
 
     @log_calls("Performing selection")
@@ -199,9 +189,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             generation=current_generation,
         )
 
-    def _evolve(
-        self, generation: int, update_step: int, **prompt_format_kwargs
-    ):
+    def _evolve(self, generation: int, update_step: int, **prompt_format_kwargs):
         # list of evolution steps
         evolutions_steps = []
         # list (turns) of list (demonstrations)
@@ -211,9 +199,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         evolution_judgements = []
         num_user_interactions = 0
         prompt_templates = list(self._prompt_template)
-        for idx, (prompt, demo_messages) in enumerate(
-            prompt_templates, start=1
-        ):
+        for idx, (prompt, demo_messages) in enumerate(prompt_templates, start=1):
             if demo_messages is not None:
                 template_demo.extend(demo_messages)
 
@@ -237,7 +223,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             # TODO Shall we still use only a single turn containing all messages if we do not use demonstrations for evolution?
             prompt = self.condense_messages(evolutions_steps, return_str=True)
             (
-                response,
+                resolution,
                 judgement,
                 recent_turn,
                 all_judgements,
@@ -251,19 +237,22 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 idx,
                 judge_history=evolutions_steps[:-1],
             )
-            if len(prompt_templates) > 1:
-                logger.debug(
-                    "Performed evolution step %d:\n\tInputs: %s\n\tResponse: %s",
-                    idx,
-                    messages_demos + recent_turn,
-                    response,
-                )
+            response = resolution.response
+
+            logger.debug(
+                "Performed evolution step %d:\n\tInputs: %s\n\tResponse: %s\n\tJudgeResolution: %s",
+                idx,
+                messages_demos + recent_turn,
+                response,
+                resolution,
+            )
 
             num_user_interactions += num_step_user_interactions
             evolution_judgements += all_judgements
 
             judgements.append(judgement)
-            if response is None:
+            if resolution.skip:
+                assert response is None, "Response should be None if skipped."
                 break
 
             evolutions_steps.append(
@@ -345,13 +334,16 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
         # If the response was modified, we add an annotation using the corrected response as the label
         # TODO move to resolve_bad_response in _get_model_response (using callback)?
-        if resolution.corrected_response is not None:
+        if resolution.corrected:
+            assert (
+                resolution.response is not None
+            ), "Response should not be None if corrected."
             self.annotation_handler.add_annotation(
                 generation=generation,
                 update_step=update_step,
                 evolution_step=evolution_step,
                 prompt=prompt,
-                label=resolution.corrected_response,
+                label=resolution.response,
                 incorrect_label=resolution.original_response,
             )
             user_interaction = True
@@ -368,14 +360,8 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             num_user_interactions=int(user_interaction),
         )
 
-        response = (
-            resolution.corrected_response
-            if resolution.corrected_response is not None
-            else resolution.original_response
-        )
-
         return (
-            response,
+            resolution,
             judgement,
             recent_turn,
             all_judgements,
@@ -571,10 +557,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
                 iteration_try_for_generation = 0
                 iteration_has_improved = False
-                while (
-                    not iteration_has_improved
-                    and iteration_try_for_generation < 2
-                ):
+                while not iteration_has_improved and iteration_try_for_generation < 2:
                     if (
                         self.run_options["judge_action"] != "correct"
                         or iteration_try_for_generation > 0
@@ -656,13 +639,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         prompts_current_evolution=prompts_current_evolution,
                     )
 
-                    best_score = lambda population: max(
+                    best_score_fn = lambda population: max(
                         prompt.score for prompt in population
                     )
 
-                    iteration_has_improved = best_score(
-                        new_population
-                    ) > best_score(prompts_current_evolution)
+                    iteration_has_improved = best_score_fn(new_population) > best_score_fn(
+                        prompts_current_evolution
+                    )
                     if not iteration_has_improved:
                         logger.info(
                             "Iteration %d did not improve over previous generation. Rerunning with human feedback",
@@ -685,9 +668,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             self.save_snapshot()
             # Line 8: Return the best prompt, p∗, among the final population PT:
             # p∗ ← argmaxp∈PT f(p, D)
-            p = max(
-                self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score
-            )
+            p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
             logger.info(
                 "Best prompt with score %.2f: %s (Source: %s - Gen: %d)",
                 p.score,
@@ -727,30 +708,28 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         disable_judge: bool = False,
         judge_history=None,
         fn_check_for_annotation: Callable[[], bool] = None,
-    ):
+    ) -> tuple[
+        JudgeResolution, Judgement, list[ChatMessages], ModelUsage, list[Judgement]
+    ]:
         num_tries = 0
-        max_tries = (
-            max_tries if max_tries is not None else self.max_generation_tries
-        )
+        max_tries = max_tries if max_tries is not None else self.max_generation_tries
         responses = []
         while num_tries < max_tries:
             num_tries += 1
             # TODO allow using temperature scheduling
-            response, _, recent_turn, usage = (
-                self.evolution_model.create_completion(
-                    system_message=SYSTEM_MESSAGE,
-                    prompt=prompt,
-                    history=demo_messages,
-                    stop=None,
-                    use_randomness=True,
-                    # temperature=
-                )
+            response, _, recent_turn, usage = self.evolution_model.create_completion(
+                system_message=SYSTEM_MESSAGE,
+                prompt=prompt,
+                history=demo_messages,
+                stop=None,
+                use_randomness=True,
+                # temperature=
             )
 
             if disable_judge:
                 # return first response without judging
                 return (
-                    JudgeResolution(response),
+                    JudgeResolution(response=response, original_response=response),
                     Judgement.NONE,
                     recent_turn,
                     usage,
@@ -763,7 +742,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
             if judgement in (Judgement.GOOD, Judgement.NONE):
                 return (
-                    JudgeResolution(response),
+                    JudgeResolution(response=response, original_response=response),
                     judgement,
                     recent_turn,
                     usage,
@@ -904,17 +883,13 @@ class GeneticAlgorithmWithCot(GeneticAlgorithm):
             for prompt_template, demonstration_data_item in zip(
                 GA_COT_PROMPTS, demonstration_data
             ):
-                prompt_with_demonstration_data = (
-                    self.build_demonstration_prompt(
-                        [
-                            (
-                                prompt_template.format(
-                                    **demonstration_data_item
-                                ),
-                                demonstration_data_item["response"],
-                            )
-                        ]
-                    )
+                prompt_with_demonstration_data = self.build_demonstration_prompt(
+                    [
+                        (
+                            prompt_template.format(**demonstration_data_item),
+                            demonstration_data_item["response"],
+                        )
+                    ]
                 )
                 yield prompt_template, prompt_with_demonstration_data
         else:
@@ -983,8 +958,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
         population = [
             (
                 new_prompt
-                if new_prompt is not None
-                and new_prompt.score > current_prompt.score
+                if new_prompt is not None and new_prompt.score > current_prompt.score
                 else current_prompt
             )
             for current_prompt, new_prompt in zip(
@@ -1037,17 +1011,13 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
             for prompt_template, demonstration_data_item in zip(
                 DE_COT_PROMPTS, demonstration_data
             ):
-                prompt_with_demonstration_data = (
-                    self.build_demonstration_prompt(
-                        [
-                            (
-                                prompt_template.format(
-                                    **demonstration_data_item
-                                ),
-                                demonstration_data_item["response"],
-                            )
-                        ]
-                    )
+                prompt_with_demonstration_data = self.build_demonstration_prompt(
+                    [
+                        (
+                            prompt_template.format(**demonstration_data_item),
+                            demonstration_data_item["response"],
+                        )
+                    ]
                 )
                 yield prompt_template, prompt_with_demonstration_data
         else:

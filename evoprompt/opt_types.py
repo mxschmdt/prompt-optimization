@@ -46,7 +46,8 @@ class Judgement(StrEnum):
 
 class JudgeResolution(NamedTuple):
     original_response: str
-    corrected_response: str | None = None
+    response: str | None
+    corrected: bool = False
     skip: bool = False
 
 

@@ -148,9 +148,7 @@ def paraphrase_prompt(
             # add paraphrase only if unique_paraphrases==True and (if not already present or if the attempts run out)
             paraphrases.append(paraphrase)
 
-    assert (
-        len(paraphrases) == n
-    ), "Requested %d paraphrases, but %d were generated." % (
+    assert len(paraphrases) == n, "Requested %d paraphrases, but %d were generated." % (
         n,
         len(paraphrases),
     )
@@ -247,9 +245,7 @@ class PromptOptimization:
 
         self.judge_action = "none"
 
-    def evaluate_prompt(
-        self, prompt: str, parents: tuple[Prompt] | None = None
-    ):
+    def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
         parent_histories = (
             [parent.evaluation_history for parent in parents]
             if parents is not None
@@ -257,9 +253,7 @@ class PromptOptimization:
         )
         return self.task.evaluate_validation(prompt, parent_histories)
 
-    def get_initial_prompts(
-        self, num_initial_prompts: int, debug: bool = False
-    ):
+    def get_initial_prompts(self, num_initial_prompts: int, debug: bool = False):
         # this implements the para_topk algorithm from https://github.com/beeevita/EvoPrompt
         base_prompts, base_prompts_sources = self.task.base_prompts
         if debug:
@@ -402,9 +396,7 @@ class PromptOptimization:
 
         # log initial population
         for i, prompt in enumerate(self.P[0]):
-            self.log_prompt(
-                prompt, generation=0, update_step=i, total_update_step=i
-            )
+            self.log_prompt(prompt, generation=0, update_step=i, total_update_step=i)
 
         self.save_snapshot()
 
@@ -415,8 +407,7 @@ class PromptOptimization:
                     "all_prompts": self.all_prompts,
                     "family_tree": self.family_tree,
                     "P": [
-                        [prompt.id for prompt in population]
-                        for population in self.P
+                        [prompt.id for prompt in population] for population in self.P
                     ],
                     "T": self.family_tree,
                     "N": self.iterations_pbar.n,
@@ -475,7 +466,7 @@ class PromptOptimization:
                 "Please also add an explanation for your judgement."
             )
 
-        judge_response, _, _, _ = self.judge_model.create_completion(
+        judge_response, _, _, usage = self.judge_model.create_completion(
             system_message=system_message,
             prompt=prompt,
         )
@@ -507,11 +498,21 @@ class PromptOptimization:
         match self.judge_action:
             case "none":
                 # do nothing, e.g., to register bad responses for later analysis
-                return JudgeResolution(response, None, skip=False)
+                return JudgeResolution(
+                    response=response,
+                    original_response=response,
+                    corrected=False,
+                    skip=False,
+                )
             case "skip":
                 # skip samples judged as bad
                 logger.info(f"Prompt judged as bad, skipping.")
-                return JudgeResolution(response, None, skip=True)
+                return JudgeResolution(
+                    response=None,
+                    original_response=response,
+                    corrected=False,
+                    skip=True,
+                )
             case "correct":
                 assert (
                     fn_check_for_annotation is not None
@@ -520,7 +521,12 @@ class PromptOptimization:
                     logger.info(
                         f"Asked for correction, but annotation limit reached. Will not ask for correction."
                     )
-                    return JudgeResolution(response, None, skip=False)
+                    return JudgeResolution(
+                        response=response,
+                        original_response=response,
+                        corrected=False,
+                        skip=False,
+                    )
                 # let user skip or correct the response in an interactive way
                 logger.info(f"Prompt judged as bad, letting user take action.")
                 editor = ResponseEditor(
@@ -553,7 +559,10 @@ class PromptOptimization:
                     )
 
                 return JudgeResolution(
-                    response, editor.modified_response, skip=editor.skip
+                    original_response=response,
+                    response=editor.modified_response if not editor.skip else None,
+                    corrected=not editor.skip,
+                    skip=editor.skip,
                 )
             case _:
                 raise ValueError(f"Invalid judge action: {self.judge_action}")
