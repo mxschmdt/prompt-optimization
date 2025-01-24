@@ -75,6 +75,9 @@ class EvolutionAnnotationHandler:
     def __len__(self):
         return sum(len(handler) for handler in self.annotation_handlers.values())
 
+    def check_annotations_possible(self):
+        return len(self) < self.max_annotations
+
     def check_do_annotation(
         self, generation: int, update_step: int, evolution_step: int
     ):
@@ -83,7 +86,7 @@ class EvolutionAnnotationHandler:
             return False
         if self.strategy == "simple":
             # for the simple strategy, we do annotations until we reach the limit, and optionally limit the number of annotations per evolution
-            if len(self) < self.max_annotations:
+            if self.check_annotations_possible():
                 if self.max_annotations_per_evolution is None or (
                     len(self.get_annotations_for_evolution(generation, update_step))
                     < self.max_annotations_per_evolution
@@ -544,6 +547,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             iteration_try_for_generation=0,
         )
 
+        # TODO allow setting this parameter via run_options & command line
+        max_iteration_tries_without_improvement = 2
+
         with weave.attributes({"run_name": self.run_name}):
 
             # Algorithm 1 Discrete prompt optimization: EVOPROMPT
@@ -557,7 +563,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
                 iteration_try_for_generation = 0
                 iteration_has_improved = False
-                while not iteration_has_improved and iteration_try_for_generation < 2:
+                iteration_num_user_interactions = 0
+                while (
+                    self.annotation_handler.check_annotations_possible()
+                    and not iteration_has_improved
+                    and iteration_try_for_generation
+                    < max_iteration_tries_without_improvement
+                ):
                     if (
                         self.run_options["judge_action"] != "correct"
                         or iteration_try_for_generation > 0
