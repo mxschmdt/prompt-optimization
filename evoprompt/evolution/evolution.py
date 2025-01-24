@@ -563,6 +563,11 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         or iteration_try_for_generation > 0
                     ):
                         self.judge_action = self.run_options["judge_action"]
+                        logger.info(
+                            "Re-running generation %d (try %d) with human feedback",
+                            t,
+                            iteration_try_for_generation,
+                        )
                     else:
                         # the user-chosen judge action is "correct" but this is the first iteration, so we use "skip"
                         # and check if user interaction is neccessary at all or if we can improve the prompt without it
@@ -643,12 +648,12 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         prompt.score for prompt in population
                     )
 
-                    iteration_has_improved = best_score_fn(new_population) > best_score_fn(
-                        prompts_current_evolution
-                    )
+                    iteration_has_improved = best_score_fn(
+                        new_population
+                    ) > best_score_fn(prompts_current_evolution)
                     if not iteration_has_improved:
                         logger.info(
-                            "Iteration %d did not improve over previous generation. Rerunning with human feedback",
+                            "Generation %d did not improve over previous generation.",
                             t,
                         )
 
