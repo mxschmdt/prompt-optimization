@@ -432,6 +432,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     "validation/best_prompt": best_prompt.score,
                     "validation/avg_prompt": prompt_score_avg,
                     "iteration": iteration,
+                    "generation": iteration,
                     "num_failed_automatic_evolutions": num_failed_automatic_evolutions,
                     "iteration_try_for_generation": iteration_try_for_generation,
                 },
