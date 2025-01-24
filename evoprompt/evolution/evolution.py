@@ -158,6 +158,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             max_annotations=run_options["max_annotations"],
             max_annotations_per_evolution=run_options["max_annotations_per_evolution"],
         )
+        self.steps_skip_judge: set[int] = {}  # set of evolution steps to skip judging
 
     @log_calls("Performing selection")
     def select(self, prompts: list[Prompt]):
@@ -184,7 +185,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         prompts_current_evolution: list[Prompt],
         current_iteration: int,
         current_generation: int,
-    ) -> tuple[str, list[Judgement], ModelUsage]:
+    ) -> tuple[str, list[Judgement], int, ModelUsage]:
         return self._evolve(
             prompt_1=prompt_1,
             prompt_2=prompt_2,
@@ -279,7 +280,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         if evolved_prompt is None:
             logger.info(f"Could not extract prompt from response '{response}'.")
 
-        return evolved_prompt, judgements, usage
+        return evolved_prompt, judgements, num_user_interactions, usage
 
     @property
     @abstractmethod
@@ -332,6 +333,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     update_step=update_step,
                     evolution_step=evolution_step,
                 ),
+                disable_judge=evolution_step in self.steps_skip_judge,
             )
         )
 
@@ -423,6 +425,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         prompts: list[Prompt],
         num_failed_automatic_evolutions: int,
         iteration_try_for_generation: int,
+        num_user_interactions: int,
     ):
         if wandb.run is not None:
             best_prompt = max(prompts, key=lambda prompt: prompt.score)
@@ -435,6 +438,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     "generation": iteration,
                     "num_failed_automatic_evolutions": num_failed_automatic_evolutions,
                     "iteration_try_for_generation": iteration_try_for_generation,
+                    "num_user_interactions": num_user_interactions,
                 },
             )
 
@@ -546,6 +550,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             prompts=self.P[0],
             num_failed_automatic_evolutions=0,
             iteration_try_for_generation=0,
+            num_user_interactions=0,
         )
 
         # TODO allow setting this parameter via run_options & command line
@@ -606,6 +611,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         (
                             evolved_prompt,
                             judgements,
+                            num_user_interactions,
                             evolution_usage,
                         ) = self.evolve(
                             pr1,
@@ -615,6 +621,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                             current_generation=t,
                         )
                         self.total_evolution_usage += evolution_usage
+                        iteration_num_user_interactions += num_user_interactions
 
                         automatic_prompt_evolution_failed = bool(
                             {Judgement.BAD, Judgement.FAIL} & set(judgements)
@@ -676,6 +683,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         prompts=new_population,
                         num_failed_automatic_evolutions=num_failed_automatic_evolutions,
                         iteration_try_for_generation=iteration_try_for_generation,
+                        num_user_interactions=iteration_num_user_interactions,
                     )
                     iteration_try_for_generation += 1
 
