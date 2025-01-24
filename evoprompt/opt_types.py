@@ -31,6 +31,7 @@ PromptSource = Literal[
     "baseprompt",
     "baseprompt_file",
     "baseprompt_gen",
+    "baseprompt_manual",
     "paraphrase",
     "evolution",
     "corrected",

@@ -203,6 +203,8 @@ class SQuAD(BasePromptsFromGenerationMixin, QuestionAnswering):
     @property
     def base_prompts(self):
         prompts, sources = super().base_prompts
-        prompts.append("In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context.")
-        sources.append("baseprompt")
+        prompts.append(
+            "In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."
+        )
+        sources.append("baseprompt_manual")
         return prompts, sources
