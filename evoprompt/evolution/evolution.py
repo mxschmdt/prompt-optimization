@@ -570,7 +570,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 iteration_try_for_generation = 0
                 iteration_has_improved = False
                 iteration_num_user_interactions = 0
-                while (
+                while iteration_try_for_generation == 0 or (
                     self.annotation_handler.check_annotations_possible()
                     and not iteration_has_improved
                     and iteration_try_for_generation
