@@ -826,7 +826,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             "prompt2": prompt_2,
         }
 
-        evolved_prompt, judgements, usage = self._evolve(
+        evolved_prompt, judgements, num_user_interactions, usage = self._evolve(
             **prompt_format_kwargs,
             generation=current_generation,
             update_step=current_iteration,
@@ -840,7 +840,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
                 evolved_prompt,
             )
 
-        return evolved_prompt, judgements, usage
+        return evolved_prompt, judgements, num_user_interactions, usage
 
     @log_calls("Performing update for GA")
     def update(
@@ -953,7 +953,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
             "basic_prompt": basic_prompt.content,
         }
 
-        evolved_prompt, judgements, usage = self._evolve(
+        evolved_prompt, judgements, num_user_interactions, usage = self._evolve(
             **prompt_format_kwargs,
             generation=current_generation,
             update_step=current_iteration,
@@ -970,7 +970,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
                 evolved_prompt,
             )
 
-        return evolved_prompt, judgements, usage
+        return evolved_prompt, judgements, num_user_interactions, usage
 
     @log_calls("Performing update for DE")
     def update(
