@@ -7,6 +7,13 @@ DE_COT_PROMPTS = [
     "Step 4: Cross over the prompt in the Step 3 with the following basic prompt and generate a final prompt bracketed with <prompt> and </prompt>:\nBasic Prompt: {basic_prompt}",
 ]
 
+DE_COT_HF1_PROMPTS = [
+    "Step 1: Identify the different parts between the Prompt 1 and Prompt 2:\nPrompt 1: {prompt1}\nPrompt 2: {prompt2}\nOutput a list of the different parts and make sure that differences are only in the form of words and phrases. If there are no differences, output 'No differences found.' If a phrase only appears in one prompt, list it as appearing only in that prompt. If a phrase appears in both prompts, do not list it.",
+    "Step 2: Randomly mutate the parts listed in response to Step 1. If there are no differences found, output 'No differences found.'",
+    "Step 3: Generate a new prompt. For this, re-write Prompt 3 by selectively replacing the different parts listed in Step 1 by their mutations listed in Step 2.\nPrompt 3: {prompt3}\nOnly replace the parts that were listed in Step 1. If there are no differences found, do not replace anything and return the original Prompt 3.",
+    "Step 4: Cross over the prompt in the Step 3 with the following basic prompt and generate a final prompt bracketed with <prompt> and </prompt>:\nBasic Prompt: {basic_prompt}\nMake sure that the final prompt is a combination of the prompt in Step 3 and the basic prompt. If there are no differences found, return the basic prompt.",
+]
+
 # NOTE that the phrase "Please follow ..." was removed since this is already part of our system message although model inputs will look slightly different though.
 DE_COT_DEMONSTRATION_DATA_SIM = [
     {
