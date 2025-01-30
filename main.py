@@ -128,7 +128,6 @@ if __name__ == "__main__":
     )
     logger.info(f"Using {evaluation_model_name} as the evaluation engine")
 
-    print("evaluation_model", evaluation_model, evaluation_model_name)
     task = get_task(
         options.task,
         evaluation_model,
@@ -143,10 +142,10 @@ if __name__ == "__main__":
 
     optimizer_class = get_optimizer_class(options.evolution_algorithm)
     optimizer = optimizer_class(
-        population_size=10,
+        population_size=options.population_size,
         task=task,
         evolution_model=evolution_model,
         judge_model=judge_model,
         run_options=options.__dict__,
     )
-    optimizer.run(10, debug=debug)
+    optimizer.run(options.num_generations, debug=debug)
