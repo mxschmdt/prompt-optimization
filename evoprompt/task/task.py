@@ -242,8 +242,11 @@ class HardestFirstStrategy(ShortestFirstStrategy):
         num_hard_samples = len(
             list(filter(lambda x: x <= 0, average_metric_changes))
         )
-        self.early_stopping = ForcedImprovementBasedStopping(
-            patience=num_hard_samples, minimum_score_improvement=0.001
+        self.early_stopping = ParentBaselineBasedStopping(
+            parent_histories,
+            start_after=num_hard_samples,
+            patience=max(len(dataset) // 20, 5),
+            min_improvement=0.001,
         )
 
         # sort the dataset by the average metric change so that the hardest
