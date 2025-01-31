@@ -130,7 +130,7 @@ class ParentBaselineBasedStopping(EarlyStoppingMonitor):
 
 
 EvaluationStrategyKey = Literal[
-    "simple", "early-stopping", "shortest-first", "hardest-first"
+    "simple", "subsample", "early-stopping", "shortest-first", "hardest-first"
 ]
 
 
@@ -138,6 +138,8 @@ def get_evaluation_strategy(evaluation_strategy_key: EvaluationStrategyKey):
     match evaluation_strategy_key:
         case "simple":
             return SimpleStrategy
+        case "subsample":
+            return SubsampleStrategy
         case "early-stopping":
             return EarlyStoppingStrategy
         case "shortest-first":
@@ -172,6 +174,16 @@ class SimpleStrategy(EvaluationStrategy):
 
     def should_stop(self, score: float) -> bool:
         return False
+
+
+class SubsampleStrategy(SimpleStrategy):
+    def get_dataset_iterator(
+        self, dataset: Dataset, parent_histories: ParentHistories | None
+    ):
+        num_samples = max(len(dataset) // 3, 20)
+        return super().get_dataset_iterator(
+            dataset.shuffle().select(range(num_samples)), parent_histories
+        )
 
 
 class EarlyStoppingStrategy(SimpleStrategy):
