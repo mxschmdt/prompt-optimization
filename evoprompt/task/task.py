@@ -65,29 +65,6 @@ class MomentBasedStopping(EarlyStoppingMonitor):
 
 
 @dataclass
-class ForcedImprovementBasedStopping(EarlyStoppingMonitor):
-    """
-    let the model run for a fixed number of steps and then stop if the model
-    has not improved by a certain amount.
-    """
-
-    _: KW_ONLY
-    patience: int = 10
-    minimum_score_improvement: float = 0.001
-
-    def __post_init__(self):
-        self.scores = []
-
-    def update(self, score: float) -> bool:
-        self.scores.append(score)
-
-        if len(self.scores) >= self.patience:
-            return mean(self.scores) < self.minimum_score_improvement
-
-        return False
-
-
-@dataclass
 class ParentBaselineBasedStopping(EarlyStoppingMonitor):
 
     parent_histories: ParentHistories
@@ -130,7 +107,7 @@ class ParentBaselineBasedStopping(EarlyStoppingMonitor):
 
 
 EvaluationStrategyKey = Literal[
-    "simple", "early-stopping", "shortest-first", "hardest-first"
+    "simple", "subsample", "early-stopping", "shortest-first", "hardest-first"
 ]
 
 
@@ -138,6 +115,8 @@ def get_evaluation_strategy(evaluation_strategy_key: EvaluationStrategyKey):
     match evaluation_strategy_key:
         case "simple":
             return SimpleStrategy
+        case "subsample":
+            return SubsampleStrategy
         case "early-stopping":
             return EarlyStoppingStrategy
         case "shortest-first":
@@ -172,6 +151,16 @@ class SimpleStrategy(EvaluationStrategy):
 
     def should_stop(self, score: float) -> bool:
         return False
+
+
+class SubsampleStrategy(SimpleStrategy):
+    def get_dataset_iterator(
+        self, dataset: Dataset, parent_histories: ParentHistories | None
+    ):
+        num_samples = max(len(dataset) // 3, 20)
+        return super().get_dataset_iterator(
+            dataset.shuffle().select(range(num_samples)), parent_histories
+        )
 
 
 class EarlyStoppingStrategy(SimpleStrategy):
@@ -230,8 +219,11 @@ class HardestFirstStrategy(ShortestFirstStrategy):
         num_hard_samples = len(
             list(filter(lambda x: x <= 0, average_metric_changes))
         )
-        self.early_stopping = ForcedImprovementBasedStopping(
-            patience=num_hard_samples, minimum_score_improvement=0.001
+        self.early_stopping = ParentBaselineBasedStopping(
+            parent_histories,
+            start_after=num_hard_samples,
+            patience=max(len(dataset) // 20, 5),
+            min_improvement=0.001,
         )
 
         # sort the dataset by the average metric change so that the hardest

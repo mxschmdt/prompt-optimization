@@ -125,6 +125,21 @@ def paraphrase_prompt(
     max_tries: int = 10,
     return_only_unique_paraphrases: bool = False,
 ) -> tuple[list[str], ModelUsage]:
+    """
+    Paraphrase the given prompt using an LLM.
+
+    Args:
+        model (LLMModel): The language model to use for paraphrasing.
+        prompt (str): The prompt to paraphrase.
+        n (int): The number of paraphrases to generate.
+        unique_paraphrases (bool, optional): Whether to ensure the paraphrases are unique. Defaults to False.
+        consider_for_unique_paraphrases (list[str], optional): List of paraphrases to consider for uniqueness. Defaults to [].
+        max_tries (int, optional): Maximum number of tries to generate the paraphrases. Defaults to 10.
+        return_only_unique_paraphrases (bool, optional): Whether to return only unique paraphrases. Defaults to False.
+
+    Returns:
+        tuple[list[str], ModelUsage]: A tuple containing the list of paraphrases and the model usage.
+    """
     total_usage = ModelUsage()
     paraphrases = []
     num_tries = 0
