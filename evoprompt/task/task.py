@@ -65,29 +65,6 @@ class MomentBasedStopping(EarlyStoppingMonitor):
 
 
 @dataclass
-class ForcedImprovementBasedStopping(EarlyStoppingMonitor):
-    """
-    let the model run for a fixed number of steps and then stop if the model
-    has not improved by a certain amount.
-    """
-
-    _: KW_ONLY
-    patience: int = 10
-    minimum_score_improvement: float = 0.001
-
-    def __post_init__(self):
-        self.scores = []
-
-    def update(self, score: float) -> bool:
-        self.scores.append(score)
-
-        if len(self.scores) >= self.patience:
-            return mean(self.scores) < self.minimum_score_improvement
-
-        return False
-
-
-@dataclass
 class ParentBaselineBasedStopping(EarlyStoppingMonitor):
 
     parent_histories: ParentHistories
