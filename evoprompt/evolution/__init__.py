@@ -31,7 +31,7 @@ argument_parser.add_argument(
     type=str,
     nargs="+",
     choices=["static", "interactive"],
-    default=[],
+    default=["static"],
     help="Whether to use static or interactive demos for the evolution.",
 )
 argument_parser.add_argument(
