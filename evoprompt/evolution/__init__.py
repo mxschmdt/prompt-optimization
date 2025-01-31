@@ -30,7 +30,7 @@ argument_parser.add_argument(
     "--evolution-demo-source",
     type=str,
     nargs="+",
-    choices=["static", "interactive"],
+    choices=["static", "interactive", "none"],
     default=["static"],
     help="Whether to use static or interactive demos for the evolution.",
 )
