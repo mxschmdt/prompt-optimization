@@ -45,20 +45,20 @@ if __name__ == "__main__":
         type=str,
         help="The name of the wandb project to log to.",
     )
+    argument_parser.add_argument(
+        "--wandb-tags",
+        type=str,
+        nargs="+",
+        help="Tags to add to the wandb run.",
+    )
     options = argument_parser.parse_args()
 
     # we only allow to specify one llama model, so it does not make sense to have both llama and llamachat models loaded; evaluation engine always adapts to loaded models
-    if (
-        options.judge_engine == "llama"
-        and options.evolution_engine == "llamachat"
-    ):
+    if options.judge_engine == "llama" and options.evolution_engine == "llamachat":
         raise ValueError(
             "Judge engine cannot be 'llama' when evolution engine is 'llamachat'"
         )
-    if (
-        options.judge_engine == "llamachat"
-        and options.evolution_engine == "llama"
-    ):
+    if options.judge_engine == "llamachat" and options.evolution_engine == "llama":
         raise ValueError(
             "Judge engine cannot be 'llamachat' when evolution engine is 'llama'"
         )
@@ -66,12 +66,14 @@ if __name__ == "__main__":
     if options.wandb_project is not None:
         # init wandb and weave tracing (with disabled call link printing)
         # TODO weave recently had 500 errors quite often, so we disable it for now
-        # weave_settings = UserSettings(disabled=False, print_call_link=False)
-        # weave.init(project_name=options.wandb_project, settings=weave_settings)
+        if False:
+            weave_settings = UserSettings(disabled=False, print_call_link=False)
+            weave.init(project_name=options.wandb_project, settings=weave_settings)
         wandb.init(
             entity="prompt-optimization",
             project=options.wandb_project,
             config=options.__dict__,
+            tags=options.wandb_tags,
         )
 
     # set up console logging and rnd
@@ -82,9 +84,7 @@ if __name__ == "__main__":
     logger.info(
         "CLI arguments:\n\tPositional:%s\n\tKeyword:\n\t\t%s",
         ", ".join(options._get_args()),
-        "\n\t\t".join(
-            (f"{param}={value}" for param, value in options._get_kwargs())
-        ),
+        "\n\t\t".join((f"{param}={value}" for param, value in options._get_kwargs())),
     )
 
     # debug mode will allow for a quick run
@@ -99,9 +99,7 @@ if __name__ == "__main__":
         logger.info("DEBUG mode: Do a quick run")
 
     # set up evolution model
-    evolution_model = LLMModel.get_model(
-        options.evolution_engine, **vars(options)
-    )
+    evolution_model = LLMModel.get_model(options.evolution_engine, **vars(options))
     logger.info(
         f"Using {evolution_model.__class__.__name__.lower()} as the evolution engine"
     )
@@ -117,15 +115,11 @@ if __name__ == "__main__":
     else:
         if isinstance(evolution_model, (Llama, LlamaChat, HfChat)):
             evaluation_model_name = evolution_model.__class__.__name__.lower()
-        elif judge_model is not None and isinstance(
-            judge_model, (Llama, LlamaChat)
-        ):
+        elif judge_model is not None and isinstance(judge_model, (Llama, LlamaChat)):
             evaluation_model_name = judge_model.__class__.__name__.lower()
         else:
             evaluation_model_name = "llamachat"
-    evaluation_model = LLMModel.get_model(
-        name=evaluation_model_name, **vars(options)
-    )
+    evaluation_model = LLMModel.get_model(name=evaluation_model_name, **vars(options))
     logger.info(f"Using {evaluation_model_name} as the evaluation engine")
 
     task = get_task(
@@ -136,9 +130,7 @@ if __name__ == "__main__":
     )
     logger.info(f"Running with task {task.__class__.__name__}")
 
-    logger.info(
-        "Using evolutionary algorithm '%s'", options.evolution_algorithm
-    )
+    logger.info("Using evolutionary algorithm '%s'", options.evolution_algorithm)
 
     optimizer_class = get_optimizer_class(options.evolution_algorithm)
     optimizer = optimizer_class(
