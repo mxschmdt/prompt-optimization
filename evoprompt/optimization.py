@@ -81,14 +81,15 @@ class ResponseEditor(App):
                 )
                 for message in self.history
             )
-        input_messages += tuple(
-            Collapsible(
-                Static(message["content"]),
-                title=message["role"],
-                collapsed=False,
+        if self.recent_turn is not None:
+            input_messages += tuple(
+                Collapsible(
+                    Static(message["content"]),
+                    title=message["role"],
+                    collapsed=False,
+                )
+                for message in self.recent_turn
             )
-            for message in self.recent_turn
-        )
         yield ScrollableContainer(*input_messages)
 
         judge_response_container = ScrollableContainer(
@@ -259,6 +260,7 @@ class PromptOptimization:
         self.run_options = run_options
 
         self.judge_action = "none"
+        self.use_human_feedback = run_options["use_human_feedback"]
 
     def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
         parent_histories = (
@@ -343,12 +345,19 @@ class PromptOptimization:
             wandb.log(dict_to_log)
 
     def add_prompt(
-        self, prompt: str, parents: tuple[Prompt] | None, meta: PromptMeta
+        self,
+        prompt: str,
+        parents: tuple[Prompt] | None,
+        generation: int,
+        update_step: int,
+        meta: PromptMeta,
     ) -> Prompt:
         score, usage, history = self.evaluate_prompt(prompt, parents)
         prompt_object = Prompt(
             content=prompt,
             score=score,
+            generation=generation,
+            update_step=update_step,
             meta=meta if meta is not None else {},
             usage=usage,
             evaluation_history=history,
@@ -401,9 +410,15 @@ class PromptOptimization:
             num_initial_prompts, debug=debug
         )
         self.P.append([])
-        for prompt, prompt_source in zip(initial_prompts, prompt_sources):
+        for idx, (prompt, prompt_source) in enumerate(
+            zip(initial_prompts, prompt_sources)
+        ):
             prompt = self.add_prompt(
-                prompt, parents=None, meta={"gen": 0, "source": prompt_source}
+                prompt,
+                parents=None,
+                generation=0,
+                update_step=idx,
+                meta={"source": prompt_source},
             )
             self.total_evaluation_usage += prompt.usage
             # - Initial prompts P0 = {p1, p2, . . . , pN }
@@ -510,7 +525,14 @@ class PromptOptimization:
         fn_check_for_annotation: Callable[[], bool],
     ) -> JudgeResolution:
         # TODO add statistics
-        match self.judge_action:
+        action = self.judge_action
+        if action == "correct" and not self.use_human_feedback:
+            # Requested human feedback for judge action but human feedback is not used
+            action = "none"
+            logger.info(
+                "Requested human feedback for judge action but human feedback is not used. Falling back to 'none'."
+            )
+        match action:
             case "none":
                 # do nothing, e.g., to register bad responses for later analysis
                 return JudgeResolution(
@@ -544,43 +566,50 @@ class PromptOptimization:
                     )
                 # let user skip or correct the response in an interactive way
                 logger.info(f"Prompt judged as bad, letting user take action.")
-                editor = ResponseEditor(
-                    instruction,
-                    response,
-                    history if history is not None else None,
-                    recent_turn=recent_turn,
-                    judge_response=judge_response,
+                user_response, skip = self.ask_user_correct_response(
+                    instruction, response, history, recent_turn, judge_response
                 )
-                editor.run()
-
-                if editor.skip:
-                    logger.info("User skipped prompt.")
-                else:
-                    delta = Differ().compare(
-                        response.splitlines(),
-                        editor.modified_response.splitlines(),
-                    )
-                    delta = [
-                        line
-                        for line in delta
-                        if line.startswith("+") or line.startswith("-")
-                    ]
-                    logger.info(
-                        "User corrected prompt (delta):%s",
-                        ("\n" + "\n".join(delta)) if delta else " No changes",
-                        # "User corrected prompt:\n'%s'\n -> \n'%s'",
-                        # response,
-                        # editor.modified_response,
-                    )
 
                 return JudgeResolution(
                     original_response=response,
-                    response=editor.modified_response if not editor.skip else None,
-                    corrected=not editor.skip,
-                    skip=editor.skip,
+                    response=user_response if not skip else None,
+                    corrected=not skip,
+                    skip=skip,
                 )
             case _:
                 raise ValueError(f"Invalid judge action: {self.judge_action}")
+
+    def ask_user_correct_response(
+        self, instruction, response, history, recent_turn, judge_response
+    ) -> tuple[str, bool]:
+        editor = ResponseEditor(
+            instruction,
+            response,
+            history if history is not None else None,
+            recent_turn=recent_turn,
+            judge_response=judge_response,
+        )
+        editor.run()
+
+        if editor.skip:
+            logger.info("User skipped prompt.")
+        else:
+            delta = Differ().compare(
+                response.splitlines(),
+                editor.modified_response.splitlines(),
+            )
+            delta = [
+                line for line in delta if line.startswith("+") or line.startswith("-")
+            ]
+            logger.info(
+                "User corrected prompt (delta):%s",
+                ("\n" + "\n".join(delta)) if delta else " No changes",
+                # "User corrected prompt:\n'%s'\n -> \n'%s'",
+                # response,
+                # user_response,
+            )
+
+        return editor.modified_response, editor.skip
 
 
 def load_snapshot(path: Path):
@@ -621,7 +650,12 @@ argument_parser.add_argument(
     type=str,
     choices=["skip", "correct", "none"],
     default="none",
-    help="The action to take when a prompt is judged as bad",
+    help="The action to take when a prompt is judged as bad (correct implies --use-human-feedback).",
+)
+argument_parser.add_argument(
+    "--use-human-feedback",
+    action="store_true",
+    help="Whether to use human feedback for the evolution.",
 )
 argument_parser.add_argument(
     "--annotation-strategy",

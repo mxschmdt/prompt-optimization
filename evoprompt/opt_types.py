@@ -62,6 +62,8 @@ class PromptMeta(TypedDict):
 class Prompt:
     content: str
     score: float
+    generation: int
+    update_step: int
     usage: ModelUsage
     evaluation_history: list[float]
     meta: dict = field(default_factory=dict)
