@@ -41,7 +41,7 @@ argument_parser.add_argument(
     help="The number of generations to try if judged as bad",
 )
 argument_parser.add_argument(
-    "--max-annotations-per-evolution",
+    "--max-annotations-per-generation",
     type=int,
     help="The maximum number of annotations to collect per evolution step.",
 )

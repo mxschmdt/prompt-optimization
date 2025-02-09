@@ -26,7 +26,7 @@ from evoprompt.opt_types import (
     ModelUsage,
     OptTypeEncoder,
     Prompt,
-    PromptMeta,
+    PromptSource,
 )
 from evoprompt.task import Task
 from evoprompt.utils import initialize_run_directory, log_calls
@@ -49,16 +49,17 @@ class ResponseEditor(App):
 
     def __init__(
         self,
+        *,
         instruction: str,
-        original_response: str,
-        history: ChatMessages,
         recent_turn: ChatMessages,
+        response: str,
+        history: ChatMessages,
         judge_response: str,
     ):
         self.instruction = instruction
-        self.response = original_response
-        self.history = history
+        self.response = response
         self.recent_turn = recent_turn
+        self.history = history
         self.judge_response = judge_response
         self.skip = False  # used to mark the prompt as skipped
         super().__init__()
@@ -72,6 +73,14 @@ class ResponseEditor(App):
         self.text_area = TextArea.code_editor(self.response, soft_wrap=True)
 
         input_messages = ()
+        if self.instruction is not None:
+            input_messages += (
+                Collapsible(
+                    Static(self.instruction),
+                    title="Instruction",
+                    collapsed=False,
+                ),
+            )
         if self.history is not None:
             input_messages += tuple(
                 Collapsible(
@@ -92,11 +101,12 @@ class ResponseEditor(App):
             )
         yield ScrollableContainer(*input_messages)
 
-        judge_response_container = ScrollableContainer(
-            Label(Panel(self.judge_response, title="Judge response")),
-        )
-        judge_response_container.styles.height = "30vh"
-        yield judge_response_container
+        if self.judge_response is not None:
+            judge_response_container = ScrollableContainer(
+                Label(Panel(self.judge_response, title="Judge response")),
+            )
+            judge_response_container.styles.height = "30vh"
+            yield judge_response_container
 
         response_container = ScrollableContainer(
             Label(Rule(title="Response to edit"), expand=True),
@@ -184,8 +194,8 @@ class AnnotatedSample:
 class AnnotationHandler:
     strategy: Literal[None, "simple"]
     max_annotations: int
-    # keeps track of the positions of the annotated samples so that we can enforce the chosen strategy
-    annotated_samples: dict[tuple[int, ...], list[AnnotatedSample]]
+    # keeps track of the generation of the annotated samples so that we can enforce the chosen strategy
+    annotated_samples: dict[int, list[AnnotatedSample]]
 
     def __init__(
         self,
@@ -213,12 +223,12 @@ class AnnotationHandler:
     def add_annotation(
         self,
         *,
-        identifier: tuple[int, ...],
+        generation: int,
         prompt: str,
         label: str,
         incorrect_label: str,
     ):
-        self.annotated_samples[identifier].append(
+        self.annotated_samples[generation].append(
             AnnotatedSample(prompt, label, incorrect_label)
         )
 
@@ -350,7 +360,8 @@ class PromptOptimization:
         parents: tuple[Prompt] | None,
         generation: int,
         update_step: int,
-        meta: PromptMeta,
+        source: PromptSource,
+        judgements: list[Judgement] | None,
     ) -> Prompt:
         score, usage, history = self.evaluate_prompt(prompt, parents)
         prompt_object = Prompt(
@@ -358,7 +369,8 @@ class PromptOptimization:
             score=score,
             generation=generation,
             update_step=update_step,
-            meta=meta if meta is not None else {},
+            source=source,
+            judgements=judgements,
             usage=usage,
             evaluation_history=history,
         )
@@ -418,7 +430,8 @@ class PromptOptimization:
                 parents=None,
                 generation=0,
                 update_step=idx,
-                meta={"source": prompt_source},
+                source=prompt_source,
+                judgements=None,
             )
             self.total_evaluation_usage += prompt.usage
             # - Initial prompts P0 = {p1, p2, . . . , pN }
@@ -426,7 +439,9 @@ class PromptOptimization:
 
         # log initial population
         for i, prompt in enumerate(self.P[0]):
-            self.log_prompt(prompt, generation=0, update_step=i, total_update_step=i)
+            self.log_prompt(
+                prompt, generation=0, update_step=i, population_size=len(self.P[0])
+            )
 
         self.save_snapshot()
 
@@ -517,10 +532,11 @@ class PromptOptimization:
 
     def resolve_bad_response(
         self,
+        *,
         instruction: str,
         response: str,
         history: ChatMessages | None,
-        recent_turn: ChatMessages | None,
+        recent_turn: ChatMessages,
         judge_response: str,
         fn_check_for_annotation: Callable[[], bool],
     ) -> JudgeResolution:
@@ -567,7 +583,11 @@ class PromptOptimization:
                 # let user skip or correct the response in an interactive way
                 logger.info(f"Prompt judged as bad, letting user take action.")
                 user_response, skip = self.ask_user_correct_response(
-                    instruction, response, history, recent_turn, judge_response
+                    instruction=instruction,
+                    response=response,
+                    history=history,
+                    recent_turn=recent_turn,
+                    judge_response=judge_response,
                 )
 
                 return JudgeResolution(
@@ -580,13 +600,13 @@ class PromptOptimization:
                 raise ValueError(f"Invalid judge action: {self.judge_action}")
 
     def ask_user_correct_response(
-        self, instruction, response, history, recent_turn, judge_response
+        self, *, instruction, response, history, recent_turn, judge_response
     ) -> tuple[str, bool]:
         editor = ResponseEditor(
-            instruction,
-            response,
-            history if history is not None else None,
+            instruction=instruction,
+            response=response,
             recent_turn=recent_turn,
+            history=history if history is not None else None,
             judge_response=judge_response,
         )
         editor.run()

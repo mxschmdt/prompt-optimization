@@ -52,21 +52,16 @@ class JudgeResolution(NamedTuple):
     skip: bool = False
 
 
-class PromptMeta(TypedDict):
-    gen: int
-    source: PromptSource
-    judgements: list[Judgement]
-
-
 @dataclass(frozen=True)
 class Prompt:
     content: str
     score: float
     generation: int
     update_step: int
+    source: PromptSource
+    judgements: list[Judgement] | None
     usage: ModelUsage
     evaluation_history: list[float]
-    meta: dict = field(default_factory=dict)
     id: str = field(default_factory=lambda: uuid4().hex)
 
     def __str__(self) -> str:
