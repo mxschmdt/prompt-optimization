@@ -19,9 +19,14 @@ from evoprompt.evolution.template_de import (
 )
 from evoprompt.evolution.template_de_cot import (
     DE_COT_DEMONSTRATION_DATA_CLS,
+    DE_COT_HF1_DEMONSTRATION_DATA_CLS,
+    DE_COT_HF2_DEMONSTRATION_DATA_CLS,
     DE_COT_DEMONSTRATION_DATA_SIM,
+    DE_COT_HF1_DEMONSTRATION_DATA_SIM,
+    DE_COT_HF2_DEMONSTRATION_DATA_SIM,
     DE_COT_PROMPTS,
     DE_COT_HF1_PROMPTS,
+    DE_COT_HF2_PROMPTS,
 )
 from evoprompt.evolution.template_ga import (
     GA_DEMONSTRATION_DATA_CLS,
@@ -1061,9 +1066,9 @@ class DifferentialEvolutionWithCotAndHumanFeedback1(DifferentialEvolution):
         if isinstance(
             self.task, (TextClassification, Summarization, QuestionAnswering)
         ):
-            demonstration_data = DE_COT_DEMONSTRATION_DATA_SIM
+            demonstration_data = DE_COT_HF1_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
-            demonstration_data = DE_COT_DEMONSTRATION_DATA_CLS
+            demonstration_data = DE_COT_HF1_DEMONSTRATION_DATA_CLS
         else:
             demonstration_data = None
 
@@ -1082,3 +1087,36 @@ class DifferentialEvolutionWithCotAndHumanFeedback1(DifferentialEvolution):
                 yield prompt_template, prompt_with_demonstration_data
         else:
             return ((prompt, None) for prompt in DE_COT_HF1_PROMPTS)
+
+
+class DifferentialEvolutionWithCotAndHumanFeedback2(DifferentialEvolution):
+    """The differential evolution using Chain-of-Thought (DE-CoT) implemented using LLMs."""
+
+    shorthand = "de-cot-hf2"
+
+    @property
+    def _prompt_template(self):
+        if isinstance(
+            self.task, (TextClassification, Summarization, QuestionAnswering)
+        ):
+            demonstration_data = DE_COT_HF2_DEMONSTRATION_DATA_SIM
+        elif isinstance(self.task, Simplification):
+            demonstration_data = DE_COT_HF2_DEMONSTRATION_DATA_CLS
+        else:
+            demonstration_data = None
+
+        if demonstration_data is not None:
+            for prompt_template, demonstration_data_item in zip(
+                DE_COT_HF2_PROMPTS, demonstration_data
+            ):
+                prompt_with_demonstration_data = self.build_demonstration_prompt(
+                    [
+                        (
+                            prompt_template.format(**demonstration_data_item),
+                            demonstration_data_item["response"],
+                        )
+                    ]
+                )
+                yield prompt_template, prompt_with_demonstration_data
+        else:
+            return ((prompt, None) for prompt in DE_COT_HF2_PROMPTS)
