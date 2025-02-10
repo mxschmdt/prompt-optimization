@@ -63,7 +63,9 @@ class Prompt:
     content: str
     score: float
     usage: ModelUsage
-    evaluation_history: list[float]
+    evaluation_history: list[float] = field(
+        repr=False
+    )  # list of scores pollutes the repr in the logs
     meta: dict = field(default_factory=dict)
     id: str = field(default_factory=lambda: uuid4().hex)
 
