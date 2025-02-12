@@ -1,6 +1,6 @@
 command_template="""\
     enroot start --rw --mount {workdir}:{workdir} vscode-server \
-    /opt/miniconda3/bin/conda run --name evoprompt --cwd {workdir} python {workdir}/main.py {**parameters}
+    /opt/miniconda3/bin/conda run --name evoprompt --cwd {workdir} python {workdir}/main.py --evolution-demo-source {evolution-demo-source} {**parameters}
 """
 
 [sbatch.parameters]
@@ -16,7 +16,12 @@ job-name = "evoprompt-cot-{task}"
 workdir="/home/ma/g/griesshaber/evoprompt"
 evaluation-strategy = "shortest-first"
 wandb-project = "evoprompt-with-humans"
-evolution-algorithm = ["de-cot-hf1", "de-cot-hf2", "ga-cot-hf1"]
+evolution-algorithm = [
+    # baselines
+    "de-cot", "ga-cot",
+    # experiments
+    "de-cot-hf1", "de-cot-hf2", "ga-cot-hf1"
+]
 n-evaluation-demo = 1
 evolution-engine = "hfchat"
 evaluation-engine = "hfchat"
@@ -26,5 +31,4 @@ judge-action = "none"
 max-generation-tries = 3
 
 [matrix.jobs]
-# task = ["squad", "sst2", "sst5", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
-task = ["asset"]
+task = ["squad", "sst2", "sst5", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
