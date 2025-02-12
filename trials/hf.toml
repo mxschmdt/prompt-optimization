@@ -10,7 +10,7 @@ mail-type = "END,FAIL"
 mail-user = "griesshaber@hdm-stuttgart.de"
 cpus-per-task = 6
 nodelist = "tars"
-job-name = "evoprompt-cot-{task}"
+job-name = "evoprompt-hf-{task}"
 
 [matrix.parameters]
 workdir="/home/ma/g/griesshaber/evoprompt"
