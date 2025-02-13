@@ -66,9 +66,9 @@ class ResponseEditor(App):
 
     def compose(self) -> ComposeResult:
         # the layout is as follows:
-        # 40% history + input
-        # 30% judge response
-        # at most 30% response for editing
+        # 50% history + input
+        # 50% response + judge response
+        # 20% judge response if present
 
         self.text_area = TextArea.code_editor(self.response, soft_wrap=True)
 
@@ -105,14 +105,16 @@ class ResponseEditor(App):
             judge_response_container = ScrollableContainer(
                 Label(Panel(self.judge_response, title="Judge response")),
             )
-            judge_response_container.styles.height = "30vh"
+            judge_response_container.styles.height = "20vh"
             yield judge_response_container
 
         response_container = ScrollableContainer(
             Label(Rule(title="Response to edit"), expand=True),
             self.text_area,
         )
-        response_container.styles.height = "30vh"
+        response_container.styles.height = (
+            "30vh" if self.judge_response is not None else "50vh"
+        )
         yield response_container
 
         yield Footer()
