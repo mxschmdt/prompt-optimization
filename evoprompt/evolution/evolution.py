@@ -740,7 +740,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         logger.info(
                             "Generation %d improved over previous generation after %d tries.",
                             t,
-                            iteration_try_for_generation,
+                            iteration_try_for_generation + 1,
                         )
                         break
 
@@ -857,6 +857,11 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         )
 
         for prompt_to_correct, update_step in worst_prompts:
+            if not self.annotation_handler.check_do_annotation(
+                generation=prompt_to_correct.generation
+            ):
+                # Respect the annotation limit
+                continue
             assert prompt_to_correct.update_step == update_step, "Update step mismatch."
 
             evolution_steps_data = self.evolution_step_data[
