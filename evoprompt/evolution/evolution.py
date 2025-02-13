@@ -920,45 +920,46 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     num_user_interactions += 1
                     evolution_steps_with_human_feedback += "\n\n" + response_from_human
 
-                    # Extract the corrected prompt from the response
-                    corrected_prompt = self.parse_response(response_from_human)
-                    # Add the corrected prompts to the population
-                    if corrected_prompt is not None:
-                        # Add the corrected prompt to the population
-                        parent_ids = self.family_tree[prompt_to_correct.id]
-                        assert (
-                            parent_ids is not None
-                        ), "Parent IDs should not be None for evolved prompts."
-                        parents = (
-                            self.all_prompts[parent_ids[0]],
-                            self.all_prompts[parent_ids[1]],
-                        )
-                        corrected_prompt = self.add_prompt(
-                            corrected_prompt,
-                            parents=parents,
-                            generation=prompt_to_correct.generation,
-                            update_step=prompt_to_correct.update_step,
-                            source="corrected",
-                            judgements=None,
-                        )
-                        self.total_evaluation_usage += corrected_prompt.usage
-                        self.log_prompt(
-                            corrected_prompt,
-                            generation=prompt_to_correct.generation,
-                            update_step=prompt_to_correct.update_step,
-                            population_size=self.population_size,
-                        )
-
-                        # Replace the evolved prompts with the corresponding corrected prompt
-                        evolutions[update_step] = corrected_prompt
-                    else:
-                        logger.info(
-                            "Could not extract prompt from response '%s'.",
-                            response_from_human,
-                        )
                 else:
                     # Skip the evolution step
                     evolution_steps_with_human_feedback += "\n\n" + original_response
+
+            # Extract the corrected prompt from the response after the last evolution step
+            corrected_prompt = self.parse_response(response_from_human)
+            # Add the corrected prompts to the population
+            if corrected_prompt is not None:
+                # Add the corrected prompt to the population
+                parent_ids = self.family_tree[prompt_to_correct.id]
+                assert (
+                    parent_ids is not None
+                ), "Parent IDs should not be None for evolved prompts."
+                parents = (
+                    self.all_prompts[parent_ids[0]],
+                    self.all_prompts[parent_ids[1]],
+                )
+                corrected_prompt = self.add_prompt(
+                    corrected_prompt,
+                    parents=parents,
+                    generation=prompt_to_correct.generation,
+                    update_step=prompt_to_correct.update_step,
+                    source="corrected",
+                    judgements=None,
+                )
+                self.total_evaluation_usage += corrected_prompt.usage
+                self.log_prompt(
+                    corrected_prompt,
+                    generation=prompt_to_correct.generation,
+                    update_step=prompt_to_correct.update_step,
+                    population_size=self.population_size,
+                )
+
+                # Replace the evolved prompts with the corresponding corrected prompt
+                evolutions[update_step] = corrected_prompt
+            else:
+                logger.info(
+                    "Could not extract prompt from response '%s'.",
+                    response_from_human,
+                )
 
         return evolutions, num_user_interactions
 
