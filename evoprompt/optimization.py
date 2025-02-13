@@ -341,11 +341,16 @@ class PromptOptimization:
                 "prompts": wandb.Html(
                     tabulate(
                         (
-                            (prompt.content, prompt.score, prompt.meta["gen"])
+                            (
+                                prompt.content,
+                                prompt.score,
+                                prompt.source,
+                                prompt.generation,
+                            )
                             for prompt in self.all_prompts.values()
                         ),
                         tablefmt="html",
-                        headers=["Prompt", "Score", "Gen"],
+                        headers=["Prompt", "Score", "Source", "Gen"],
                         showindex=True,
                     )
                 ),

@@ -612,9 +612,10 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     and self.annotation_handler.check_do_annotation(generation=t)
                     and iteration_try_for_generation < patience_human_feedback + 1
                 ) or iteration_try_for_generation == 0:
-
-                    input(
-                        f"Press Enter to continue with generation {t} (try {iteration_try_for_generation})"
+                    logger.info(
+                        "Starting generation %d (try %d).",
+                        t,
+                        iteration_try_for_generation,
                     )
                     # Use human feedback only for the last iteration
                     if use_human_feedback and (
@@ -736,8 +737,10 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                         prompts_current_evolution
                     )
                     if iteration_has_improved:
-                        input(
-                            f"Generation {t} improved over previous generation after {iteration_try_for_generation} tries. Press Enter to continue."
+                        logger.info(
+                            "Generation %d improved over previous generation after %d tries.",
+                            t,
+                            iteration_try_for_generation,
                         )
                         break
 
@@ -770,8 +773,8 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 "Best prompt with score %.2f: %s (Source: %s - Gen: %d)",
                 p.score,
                 p,
-                p.meta["source"],
-                p.meta["gen"],
+                p.source,
+                p.generation,
             )
 
             # We pick the prompt with the highest score on the development set and report its score on the testset.
