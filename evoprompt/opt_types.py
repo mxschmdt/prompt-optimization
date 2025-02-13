@@ -61,7 +61,9 @@ class Prompt:
     source: PromptSource
     judgements: list[Judgement] | None
     usage: ModelUsage
-    evaluation_history: list[float]
+    evaluation_history: list[float] = field(
+        repr=False
+    )  # list of scores pollutes the repr in the logs
     id: str = field(default_factory=lambda: uuid4().hex)
 
     def __str__(self) -> str:
@@ -69,7 +71,7 @@ class Prompt:
 
     def __hash__(self) -> int:
         return (
-            hash(self.content) + hash(self.score) + hash(frozenset(self.meta.items()))
+            hash(self.content) + hash(self.score)
         )
 
 

@@ -10,18 +10,19 @@ partition = "gpu"
 gpus = 1
 mail-type = "END,FAIL"
 mail-user = "griesshaber@hdm-stuttgart.de"
-cpus-per-task = 10
+cpus-per-task = 6
 nodelist = "tars"
 job-name = "evoprompt-strategies-{task}"
 
 [matrix.parameters]
-workdir="$HOME/evoprompt"
-evaluation-strategy = ["simple", "early-stopping", "shortest-first", "hardest-first"]
+workdir="/home/ma/g/griesshaber/evoprompt"
+evaluation-strategy = ["simple", "subsample", "early-stopping", "shortest-first", "hardest-first"]
 wandb-project = "evaluation-strategies"
 evolution-algorithm = "de-cot"
 n-evaluation-demo = 1
 evolution-engine = "hfchat"
 seed = 42
+evolution-demo-source = "static"
 
 [matrix.jobs]
-task = ["squad", "sst2-hf", "sst2", "sst5", "mr-hf", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
+task = ["squad", "sst2", "sst5", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
