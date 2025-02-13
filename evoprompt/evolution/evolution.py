@@ -874,7 +874,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             # We have to show each evolution step to the user since we will use the result as demonstration data
             # TODO Shall we perform the evolution steps using the evolution model again?
             for evolution_step_idx, evolution_step_data in enumerate(
-                evolution_steps_data
+                evolution_steps_data, start=1
             ):
                 assert (
                     len(evolution_step_data.recent_turn) == 1
