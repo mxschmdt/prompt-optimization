@@ -223,6 +223,63 @@ class TechQA(SQuAD):
         )
 
 
+class MRQASharedTask(SQuAD):
+    # Make sure to unset shorthand such that it does not re-register the task with the same name as the parent class
+    shorthand = None
+
+    def load_validation_set(
+        self, validation_dataset: str | None, validation_split: str | None
+    ):
+        return load_dataset(
+            "evoprompt/data/mrqa-shared-task", name=self.st_name, split="train"
+        )
+
+    def load_test_set(self, test_dataset: str, test_split: str | None):
+        return load_dataset(
+            "evoprompt/data/mrqa-shared-task", name=self.st_name, split="validation"
+        )
+
+    @property
+    @abstractmethod
+    def st_name(self): ...
+
+    def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str:
+        # only use first answer assuming that there is only one answer, but check if there are multiple
+        assert len(self._get_gold_label_for_datum(datum)["text"][0]) == 1, (
+            "Expected only one answer, but got multiple answers. "
+            f"Answers: {self._get_gold_label_for_datum(datum)['text'][0]}"
+        )
+        return self._get_gold_label_for_datum(datum)["text"][0][0]
+
+    def _evaluate_sample(self, response: str, datum: DatasetDatum) -> dict:
+        _id = self._get_id_from_datum(datum)
+        gold_answers = self._get_gold_label_for_datum(datum)
+        response = response.lower()
+
+        # There are multiple truths for each sample, and we take the maximum f1 score over all truths
+        metrics_all_truths = [
+            self.metric.compute(
+                predictions=[{"prediction_text": response, "id": _id}],
+                references=[
+                    {
+                        "answers": {"text": answer_text, "answer_start": answer_start},
+                        "id": _id,
+                    }
+                ],
+            )
+            for answer_text, answer_start in zip(
+                gold_answers["text"], gold_answers["answer_start"]
+            )
+        ]
+        best_metric = max(metrics_all_truths, key=lambda x: x["f1"])
+        return best_metric
+
+
+class NaturalQuestions(MRQASharedTask):
+    shorthand = "nq"
+    st_name = "naturalquestions"
+
+
 class BinaryQuestionAnswering(TextClassification):
     @staticmethod
     def _get_prediction_prefix():

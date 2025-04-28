@@ -18,7 +18,7 @@ from evoprompt.utils import get_all_subclasses
 tasks = {
     task.shorthand: task
     for task in get_all_subclasses(Task)
-    if hasattr(task, "shorthand")
+    if hasattr(task, "shorthand") and task.shorthand is not None
 }
 
 
