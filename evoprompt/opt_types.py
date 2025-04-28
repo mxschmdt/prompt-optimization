@@ -55,7 +55,7 @@ class JudgeResolution(NamedTuple):
 @dataclass(frozen=True)
 class Prompt:
     content: str
-    score: float
+    scores: dict
     generation: int
     update_step: int
     source: PromptSource
@@ -70,9 +70,7 @@ class Prompt:
         return self.content
 
     def __hash__(self) -> int:
-        return (
-            hash(self.content) + hash(self.score)
-        )
+        return hash(self.content) + hash(self.score)
 
 
 class OptTypeEncoder(json.JSONEncoder):

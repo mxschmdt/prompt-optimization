@@ -50,10 +50,11 @@ class TextClassification(Task):
         response = response.lower()
         if response not in class_mapping:
             logger.debug(f"Invalid answer: {response}")
-            return "failed"
-        prediction = class_mapping[response]
-        classification_result = "incorrect" if prediction != gold_label else "correct"
-        return classification_result
+        # classification_result = "incorrect" if prediction != gold_label else "correct"
+        accuracy = float(
+            response in class_mapping and class_mapping[response] == gold_label
+        )
+        return {"accuracy": accuracy, "failed": response not in class_mapping}
 
     def _get_demonstration_sample_ids(
         self, dataset: Dataset, n_evaluation_demo: int
@@ -92,8 +93,11 @@ class TextClassification(Task):
     ) -> str:
         text = self._get_text_for_datum(datum)
         if use_prefix:
-            return f"Text: {text}"
+            return f"{self._get_prompt_text_prefix}{text}"
         return text
+
+    def _get_prompt_text_prefix(self) -> str:
+        return "Text: "
 
     @abstractmethod
     def _get_text_for_datum(self, datum: DatasetDatum) -> str: ...
@@ -112,11 +116,6 @@ class TextClassification(Task):
         id_to_label = self._get_inverse_label_mapping()
         return id_to_label[self._get_gold_label_for_datum(datum)]
 
-    def _aggregate_result(self, results: list[str]) -> float:
-        num_correct_results = sum(1 for result in results if result == "correct")
-        accuracy = num_correct_results / len(results) * 100
-        return accuracy
-
     @property
-    def metric_name(self):
+    def metric_name_optimize_for(self):
         return "accuracy"

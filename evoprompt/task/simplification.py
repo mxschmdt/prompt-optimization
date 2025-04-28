@@ -21,14 +21,14 @@ class Simplification(TextGeneration):
             sources=[self._get_text_for_datum(datum)],
             predictions=[prediction],
             references=[gold_label],
-        )["sari"]
+        )
 
     @staticmethod
     def _get_prediction_prefix():
         return "Simplification: "
 
     @property
-    def metric_name(self):
+    def metric_name_optimize_for(self):
         return "sari"
 
 

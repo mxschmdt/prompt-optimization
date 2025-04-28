@@ -49,7 +49,7 @@ from evoprompt.optimization import (
     PromptOptimization,
 )
 from evoprompt.task import Task
-from evoprompt.task.question_answering import QuestionAnswering
+from evoprompt.task.question_answering import ExtractiveQuestionAnswering
 from evoprompt.task.simplification import Simplification
 from evoprompt.task.summarization import Summarization
 from evoprompt.task.text_classification import TextClassification
@@ -194,7 +194,10 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         # of N prompts. The probability of selecting the i-th prompt as a parent can be expressed as
         # pi = si / Σj=1->N sj.
         # add small value to avoid zero chance of selection for some prompts
-        scores = [prompt.score + 1e-6 for prompt in prompts]
+        scores = [
+            prompt.scores[self.task.metric_name_optimize_for] + 1e-6
+            for prompt in prompts
+        ]
         selection_probabilities = [score / sum(scores) for score in scores]
         return get_rng().choice(
             prompts, size=2, replace=False, p=selection_probabilities
@@ -358,6 +361,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         evolution_step: int,
         judge_history=None,
     ):
+        # TODO allow to decide on randomness depending on evolution step
         resolution, judgement, recent_turn, usage, all_judgements = (
             self._get_model_response(
                 prompt,
@@ -462,11 +466,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         num_user_interactions: int,
     ):
         if wandb.run is not None:
-            best_prompt = max(prompts, key=lambda prompt: prompt.score)
-            prompt_score_avg = sum(p.score for p in prompts) / len(prompts)
+            # Log best and average prompt scores using metric_name_optimize_for
+            scores = [p.scores[self.task.metric_name_optimize_for] for p in prompts]
+            best_prompt = max(scores)
+            prompt_score_avg = sum(scores) / len(prompts)
             wandb.log(
                 {
-                    "validation/best_prompt": best_prompt.score,
+                    "validation/best_prompt": best_prompt,
                     "validation/avg_prompt": prompt_score_avg,
                     "iteration": iteration,
                     "generation": iteration,
@@ -476,14 +482,15 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 },
             )
 
-    def log_test_performance(self, test_performance: float):
+    def log_test_performance(self, test_performance: dict):
         if wandb.run is not None:
-            wandb.log(
-                {
-                    f"test/{self.task.metric_name}": test_performance,
-                    "test/score": test_performance,
-                }
-            )
+            dict_to_log = {
+                f"test/{metric}": value for metric, value in test_performance.items()
+            }
+            dict_to_log["test/score"] = test_performance[
+                self.task.metric_name_optimize_for
+            ]
+            wandb.log(dict_to_log)
 
     def log_model_usage(
         self, *, evaluation_usage: ModelUsage, evolution_usage: ModelUsage
@@ -730,7 +737,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     )
 
                     best_score_fn = lambda population: max(
-                        prompt.score for prompt in population
+                        prompt.scores[self.task.metric_name_optimize_for] for prompt in population
                     )
                     best_score = best_score_fn(new_population)
                     iteration_has_improved = best_score > best_score_fn(
@@ -768,11 +775,19 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             self.save_snapshot()
             # Line 8: Return the best prompt, p∗, among the final population PT:
             # p∗ ← argmaxp∈PT f(p, D)
-            p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
+            p = max(
+                self.P[-1],
+                key=lambda prompt: self.all_prompts[prompt.id].scores[
+                    self.task.metric_name_optimize_for
+                ],
+            )
             logger.info(
-                "Best prompt with score %.2f: %s (Source: %s - Gen: %d)",
-                p.score,
+                "Best prompt with score %s: %s (Optimized for metric: %s - Source: %s - Gen: %d)",
+                " - ".join(
+                    f"{metric}: {value:.4f}" for metric, value in p.scores.items()
+                ),
                 p,
+                self.task.metric_name_optimize_for,
                 p.source,
                 p.generation,
             )
@@ -787,9 +802,14 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             )
 
             logger.info(
-                "Best prompt on test set: %s %s",
-                test_performance,
-                self.task.metric_name,
+                "Best prompt on test set: %s (Optimized for %s)",
+                " - ".join(
+                    [
+                        f"{metric}: {value:.4f}"
+                        for metric, value in test_performance.items()
+                    ]
+                ),
+                self.task.metric_name_optimize_for,
             )
             logger.info(
                 "Usage (evolution model / evaluation model / total): %s / %s / %s",
@@ -824,12 +844,18 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
 
         prompts_for_human_feedback = sorted(
             prompts_for_human_feedback,
-            key=lambda prompt_idx_tuple: prompt_idx_tuple[0].score,
+            key=lambda prompt_idx_tuple: prompt_idx_tuple[0].scores[
+                self.task.metric_name_optimize_for
+            ],
         )
         if percentil_worst_prompts is not None:
             # Take the worst prompts that are within the percentil_worst_prompts
-            worst_score = prompts_for_human_feedback[0][0].score
-            best_score = prompts_for_human_feedback[-1][0].score
+            worst_score = prompts_for_human_feedback[0][0].scores[
+                self.task.metric_name_optimize_for
+            ]
+            best_score = prompts_for_human_feedback[-1][0].scores[
+                self.task.metric_name_optimize_for
+            ]
             if worst_score == best_score:
                 # If all prompts have the same score, we consider all prompts to be the worst
                 num_worst_prompts = len(prompts_for_human_feedback)
@@ -840,7 +866,11 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     [
                         (prompt, idx)
                         for prompt, idx in prompts_for_human_feedback
-                        if (prompt.score - worst_score) / (best_score - worst_score)
+                        if (
+                            prompt.scores[self.task.metric_name_optimize_for]
+                            - worst_score
+                        )
+                        / (best_score - worst_score)
                         <= percentil_worst_prompts
                     ]
                 )
@@ -1097,7 +1127,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             for prompt in (prompts_current_evolution + new_evolutions)
             if prompt is not None
         ]
-        retain_prompts = sorted(prompts, key=lambda p: p.score, reverse=True)[
+        retain_prompts = sorted(prompts, key=lambda p: p.scores[self.task.metric_name_optimize_for], reverse=True)[
             : self.population_size
         ]
         return retain_prompts
@@ -1105,7 +1135,7 @@ class GeneticAlgorithm(EvolutionAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
         ):
             demonstration_data = GA_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1134,7 +1164,7 @@ class GeneticAlgorithmWithCot(GeneticAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
         ):
             demonstration_data = GA_COT_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1167,7 +1197,7 @@ class GeneticAlgorithmWithCot1(GeneticAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
         ):
             demonstration_data = GA_COT_HF1_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1212,7 +1242,8 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
         # DE needs best prompt for evolution
         best_prompt_current_evolution = max(
-            prompts_current_evolution, key=lambda prompt: prompt.score
+            prompts_current_evolution,
+            key=lambda prompt: prompt.scores[self.task.metric_name_optimize_for],
         )
         basic_prompt = prompts_current_evolution[current_iteration]
 
@@ -1254,7 +1285,9 @@ class DifferentialEvolution(EvolutionAlgorithm):
         population = [
             (
                 new_prompt
-                if new_prompt is not None and new_prompt.score > current_prompt.score
+                if new_prompt is not None
+                and new_prompt.scores[self.task.metric_name_optimize_for]
+                > current_prompt.scores[self.task.metric_name_optimize_for]
                 else current_prompt
             )
             for current_prompt, new_prompt in zip(
@@ -1266,7 +1299,7 @@ class DifferentialEvolution(EvolutionAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
         ):
             demonstration_data = DE_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1295,7 +1328,7 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
         ):
             demonstration_data = DE_COT_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1328,7 +1361,7 @@ class DifferentialEvolutionWithCotAndHumanFeedback1(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
         ):
             demonstration_data = DE_COT_HF1_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1361,7 +1394,7 @@ class DifferentialEvolutionWithCotAndHumanFeedback2(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
         ):
             demonstration_data = DE_COT_HF2_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):

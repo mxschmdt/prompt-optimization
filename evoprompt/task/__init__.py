@@ -3,7 +3,7 @@ from evoprompt.models import LLMModel
 
 # make sure to run definitions of subclasses of Task first
 from evoprompt.task.task import EvaluationStrategyKey, Task
-from evoprompt.task.question_answering import QuestionAnswering
+from evoprompt.task.question_answering import ExtractiveQuestionAnswering
 from evoprompt.task.text_classification import TextClassification
 from evoprompt.task.sentiment_analysis import SentimentAnalysis
 from evoprompt.task.topic_classification import AGNews, TREC

@@ -50,7 +50,7 @@ def extractive_qa_grammar_fn(context: str, verbose: bool = False):
     return LlamaGrammar.from_string(f"root ::= {grammar_str}", verbose=verbose)
 
 
-class QuestionAnswering(Task):
+class ExtractiveQuestionAnswering(Task):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -101,13 +101,13 @@ class QuestionAnswering(Task):
         pass
 
     def _parse_response(self, response: str) -> str:
-        if self.use_grammar:
-            return response
         # if we do not use a grammar, we need to extract the answer from the response
         # otherwise the answer is from the context as enforced by the grammar
+        if self.use_grammar:
+            return response
         prefix_to_match = self._get_prediction_prefix().replace(" ", r"\s?")
         matches = re.findall(
-            # regex that matches class labels after prediction prefix
+            # regex that matches any character after prediction prefix
             rf"(?:{prefix_to_match})?(.+)",
             response.splitlines()[-1],
             flags=re.IGNORECASE,
@@ -118,22 +118,18 @@ class QuestionAnswering(Task):
         else:
             return response
 
-    def _evaluate_sample(self, response: str, datum: DatasetDatum) -> float:
+    def _evaluate_sample(self, response: str, datum: DatasetDatum) -> dict:
         _id = self._get_id_from_datum(datum)
         gold_answers = self._get_gold_label_for_datum(datum)
         response = response.lower()
 
-        result = self.metric.compute(
+        return self.metric.compute(
             predictions=[{"prediction_text": response, "id": _id}],
             references=[{"answers": gold_answers, "id": _id}],
         )
-        return result["f1"]
 
     @abstractmethod
     def _get_gold_label_for_datum(self, datum: DatasetDatum): ...
-
-    def _aggregate_result(self, results: list[float]) -> float:
-        return sum(results) / len(results)
 
     def evaluate(
         self,
@@ -168,11 +164,11 @@ class QuestionAnswering(Task):
         return super().evaluate(prompt, dataset, parent_histories, no_early_stopping)
 
     @property
-    def metric_name(self):
+    def metric_name_optimize_for(self):
         return "f1"
 
 
-class SQuAD(BasePromptsFromGenerationMixin, QuestionAnswering):
+class SQuAD(BasePromptsFromGenerationMixin, ExtractiveQuestionAnswering):
     shorthand = "squad"
     num_generated_base_prompts = 10
 

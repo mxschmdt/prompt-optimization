@@ -298,7 +298,7 @@ class PromptOptimization:
         # take at most half of the best prompts
         sorted_results = sorted(
             zip(evaluation_results, base_prompts, base_prompts_sources),
-            key=lambda x: x[0][0],  # sort by score
+            key=lambda x: x[0][0][self.task.metric_name_optimize_for],  # sort by score
             reverse=True,  # best first
         )
         sorted_results = sorted_results[: num_initial_prompts // 2]
@@ -343,7 +343,7 @@ class PromptOptimization:
                         (
                             (
                                 prompt.content,
-                                prompt.score,
+                                prompt.scores,
                                 prompt.source,
                                 prompt.generation,
                             )
@@ -355,9 +355,11 @@ class PromptOptimization:
                     )
                 ),
                 # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
-                f"validation/{self.task.metric_name}": prompt.score,
-                "validation/score": prompt.score,
+                "validation/score": prompt.scores[self.task.metric_name_optimize_for],
             }
+            for metric, score in prompt.scores.items():
+                dict_to_log[f"validation/{metric}"] = score
+
             dict_to_log.update(kwargs)
             wandb.log(dict_to_log)
 
@@ -370,10 +372,10 @@ class PromptOptimization:
         source: PromptSource,
         judgements: list[Judgement] | None,
     ) -> Prompt:
-        score, usage, history = self.evaluate_prompt(prompt, parents)
+        scores, usage, history = self.evaluate_prompt(prompt, parents)
         prompt_object = Prompt(
             content=prompt,
-            score=score,
+            scores=scores,
             generation=generation,
             update_step=update_step,
             source=source,
@@ -382,10 +384,10 @@ class PromptOptimization:
             evaluation_history=history,
         )
         logger.info(
-            "Prompt '%s' scores %.2f %s.",
+            "Prompt '%s' scores %s (Metric to optimize for is %s).",
             prompt,
-            score,
-            self.task.metric_name,
+            " - ".join(f"{metric}: {score:.2f}" for metric, score in scores.items()),
+            self.task.metric_name_optimize_for,
         )
 
         # keep track of prompt
@@ -467,7 +469,7 @@ class PromptOptimization:
                         "name": self.task.__class__.__name__,
                         # "validation_dataset": self.task.validation_dataset.info.dataset_name,
                         # "test_dataset": self.task.test_dataset.info.dataset_name,
-                        "metric": self.task.metric_name,
+                        "metric_optimize_for": self.task.metric_name_optimize_for,
                         "use_grammar": self.task.use_grammar,
                     },
                     "model": {"name": self.evolution_model.__class__.__name__},
