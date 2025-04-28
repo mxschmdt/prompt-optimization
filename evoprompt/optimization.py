@@ -26,7 +26,7 @@ from evoprompt.opt_types import (
     ModelUsage,
     OptTypeEncoder,
     Prompt,
-    PromptMeta,
+    PromptSource,
 )
 from evoprompt.task import Task
 from evoprompt.utils import initialize_run_directory, log_calls
@@ -49,29 +49,38 @@ class ResponseEditor(App):
 
     def __init__(
         self,
+        *,
         instruction: str,
-        original_response: str,
-        history: ChatMessages,
         recent_turn: ChatMessages,
+        response: str,
+        history: ChatMessages,
         judge_response: str,
     ):
         self.instruction = instruction
-        self.response = original_response
-        self.history = history
+        self.response = response
         self.recent_turn = recent_turn
+        self.history = history
         self.judge_response = judge_response
         self.skip = False  # used to mark the prompt as skipped
         super().__init__()
 
     def compose(self) -> ComposeResult:
         # the layout is as follows:
-        # 40% history + input
-        # 30% judge response
-        # at most 30% response for editing
+        # 50% history + input
+        # 50% response + judge response
+        # 20% judge response if present
 
         self.text_area = TextArea.code_editor(self.response, soft_wrap=True)
 
         input_messages = ()
+        if self.instruction is not None:
+            input_messages += (
+                Collapsible(
+                    Static(self.instruction),
+                    title="Instruction",
+                    collapsed=False,
+                ),
+            )
         if self.history is not None:
             input_messages += tuple(
                 Collapsible(
@@ -81,27 +90,31 @@ class ResponseEditor(App):
                 )
                 for message in self.history
             )
-        input_messages += tuple(
-            Collapsible(
-                Static(message["content"]),
-                title=message["role"],
-                collapsed=False,
+        if self.recent_turn is not None:
+            input_messages += tuple(
+                Collapsible(
+                    Static(message["content"]),
+                    title=message["role"],
+                    collapsed=False,
+                )
+                for message in self.recent_turn
             )
-            for message in self.recent_turn
-        )
         yield ScrollableContainer(*input_messages)
 
-        judge_response_container = ScrollableContainer(
-            Label(Panel(self.judge_response, title="Judge response")),
-        )
-        judge_response_container.styles.height = "30vh"
-        yield judge_response_container
+        if self.judge_response is not None:
+            judge_response_container = ScrollableContainer(
+                Label(Panel(self.judge_response, title="Judge response")),
+            )
+            judge_response_container.styles.height = "20vh"
+            yield judge_response_container
 
         response_container = ScrollableContainer(
             Label(Rule(title="Response to edit"), expand=True),
             self.text_area,
         )
-        response_container.styles.height = "30vh"
+        response_container.styles.height = (
+            "30vh" if self.judge_response is not None else "50vh"
+        )
         yield response_container
 
         yield Footer()
@@ -183,8 +196,8 @@ class AnnotatedSample:
 class AnnotationHandler:
     strategy: Literal[None, "simple"]
     max_annotations: int
-    # keeps track of the positions of the annotated samples so that we can enforce the chosen strategy
-    annotated_samples: dict[tuple[int, ...], list[AnnotatedSample]]
+    # keeps track of the generation of the annotated samples so that we can enforce the chosen strategy
+    annotated_samples: dict[int, list[AnnotatedSample]]
 
     def __init__(
         self,
@@ -212,12 +225,12 @@ class AnnotationHandler:
     def add_annotation(
         self,
         *,
-        identifier: tuple[int, ...],
+        generation: int,
         prompt: str,
         label: str,
         incorrect_label: str,
     ):
-        self.annotated_samples[identifier].append(
+        self.annotated_samples[generation].append(
             AnnotatedSample(prompt, label, incorrect_label)
         )
 
@@ -259,6 +272,7 @@ class PromptOptimization:
         self.run_options = run_options
 
         self.judge_action = "none"
+        self.use_human_feedback = run_options["use_human_feedback"]
 
     def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
         parent_histories = (
@@ -284,7 +298,7 @@ class PromptOptimization:
         # take at most half of the best prompts
         sorted_results = sorted(
             zip(evaluation_results, base_prompts, base_prompts_sources),
-            key=lambda x: x[0][0],  # sort by score
+            key=lambda x: x[0][0][self.task.metric_name_optimize_for],  # sort by score
             reverse=True,  # best first
         )
         sorted_results = sorted_results[: num_initial_prompts // 2]
@@ -327,37 +341,53 @@ class PromptOptimization:
                 "prompts": wandb.Html(
                     tabulate(
                         (
-                            (prompt.content, prompt.score, prompt.meta["gen"])
+                            (
+                                prompt.content,
+                                prompt.scores,
+                                prompt.source,
+                                prompt.generation,
+                            )
                             for prompt in self.all_prompts.values()
                         ),
                         tablefmt="html",
-                        headers=["Prompt", "Score", "Gen"],
+                        headers=["Prompt", "Score", "Source", "Gen"],
                         showindex=True,
                     )
                 ),
                 # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
-                f"validation/{self.task.metric_name}": prompt.score,
-                "validation/score": prompt.score,
+                "validation/score": prompt.scores[self.task.metric_name_optimize_for],
             }
+            for metric, score in prompt.scores.items():
+                dict_to_log[f"validation/{metric}"] = score
+
             dict_to_log.update(kwargs)
             wandb.log(dict_to_log)
 
     def add_prompt(
-        self, prompt: str, parents: tuple[Prompt] | None, meta: PromptMeta
+        self,
+        prompt: str,
+        parents: tuple[Prompt] | None,
+        generation: int,
+        update_step: int,
+        source: PromptSource,
+        judgements: list[Judgement] | None,
     ) -> Prompt:
-        score, usage, history = self.evaluate_prompt(prompt, parents)
+        scores, usage, history = self.evaluate_prompt(prompt, parents)
         prompt_object = Prompt(
             content=prompt,
-            score=score,
-            meta=meta if meta is not None else {},
+            scores=scores,
+            generation=generation,
+            update_step=update_step,
+            source=source,
+            judgements=judgements,
             usage=usage,
             evaluation_history=history,
         )
         logger.info(
-            "Prompt '%s' scores %.2f %s.",
+            "Prompt '%s' scores %s (Metric to optimize for is %s).",
             prompt,
-            score,
-            self.task.metric_name,
+            " - ".join(f"{metric}: {score:.2f}" for metric, score in scores.items()),
+            self.task.metric_name_optimize_for,
         )
 
         # keep track of prompt
@@ -401,9 +431,16 @@ class PromptOptimization:
             num_initial_prompts, debug=debug
         )
         self.P.append([])
-        for prompt, prompt_source in zip(initial_prompts, prompt_sources):
+        for idx, (prompt, prompt_source) in enumerate(
+            zip(initial_prompts, prompt_sources)
+        ):
             prompt = self.add_prompt(
-                prompt, parents=None, meta={"gen": 0, "source": prompt_source}
+                prompt,
+                parents=None,
+                generation=0,
+                update_step=idx,
+                source=prompt_source,
+                judgements=None,
             )
             self.total_evaluation_usage += prompt.usage
             # - Initial prompts P0 = {p1, p2, . . . , pN }
@@ -411,7 +448,9 @@ class PromptOptimization:
 
         # log initial population
         for i, prompt in enumerate(self.P[0]):
-            self.log_prompt(prompt, generation=0, update_step=i, total_update_step=i)
+            self.log_prompt(
+                prompt, generation=0, update_step=i, population_size=len(self.P[0])
+            )
 
         self.save_snapshot()
 
@@ -430,7 +469,7 @@ class PromptOptimization:
                         "name": self.task.__class__.__name__,
                         # "validation_dataset": self.task.validation_dataset.info.dataset_name,
                         # "test_dataset": self.task.test_dataset.info.dataset_name,
-                        "metric": self.task.metric_name,
+                        "metric_optimize_for": self.task.metric_name_optimize_for,
                         "use_grammar": self.task.use_grammar,
                     },
                     "model": {"name": self.evolution_model.__class__.__name__},
@@ -502,15 +541,23 @@ class PromptOptimization:
 
     def resolve_bad_response(
         self,
+        *,
         instruction: str,
         response: str,
         history: ChatMessages | None,
-        recent_turn: ChatMessages | None,
+        recent_turn: ChatMessages,
         judge_response: str,
         fn_check_for_annotation: Callable[[], bool],
     ) -> JudgeResolution:
         # TODO add statistics
-        match self.judge_action:
+        action = self.judge_action
+        if action == "correct" and not self.use_human_feedback:
+            # Requested human feedback for judge action but human feedback is not used
+            action = "none"
+            logger.info(
+                "Requested human feedback for judge action but human feedback is not used. Falling back to 'none'."
+            )
+        match action:
             case "none":
                 # do nothing, e.g., to register bad responses for later analysis
                 return JudgeResolution(
@@ -544,43 +591,54 @@ class PromptOptimization:
                     )
                 # let user skip or correct the response in an interactive way
                 logger.info(f"Prompt judged as bad, letting user take action.")
-                editor = ResponseEditor(
-                    instruction,
-                    response,
-                    history if history is not None else None,
+                user_response, skip = self.ask_user_correct_response(
+                    instruction=instruction,
+                    response=response,
+                    history=history,
                     recent_turn=recent_turn,
                     judge_response=judge_response,
                 )
-                editor.run()
-
-                if editor.skip:
-                    logger.info("User skipped prompt.")
-                else:
-                    delta = Differ().compare(
-                        response.splitlines(),
-                        editor.modified_response.splitlines(),
-                    )
-                    delta = [
-                        line
-                        for line in delta
-                        if line.startswith("+") or line.startswith("-")
-                    ]
-                    logger.info(
-                        "User corrected prompt (delta):%s",
-                        ("\n" + "\n".join(delta)) if delta else " No changes",
-                        # "User corrected prompt:\n'%s'\n -> \n'%s'",
-                        # response,
-                        # editor.modified_response,
-                    )
 
                 return JudgeResolution(
                     original_response=response,
-                    response=editor.modified_response if not editor.skip else None,
-                    corrected=not editor.skip,
-                    skip=editor.skip,
+                    response=user_response if not skip else None,
+                    corrected=not skip,
+                    skip=skip,
                 )
             case _:
                 raise ValueError(f"Invalid judge action: {self.judge_action}")
+
+    def ask_user_correct_response(
+        self, *, instruction, response, history, recent_turn, judge_response
+    ) -> tuple[str, bool]:
+        editor = ResponseEditor(
+            instruction=instruction,
+            response=response,
+            recent_turn=recent_turn,
+            history=history if history is not None else None,
+            judge_response=judge_response,
+        )
+        editor.run()
+
+        if editor.skip:
+            logger.info("User skipped prompt.")
+        else:
+            delta = Differ().compare(
+                response.splitlines(),
+                editor.modified_response.splitlines(),
+            )
+            delta = [
+                line for line in delta if line.startswith("+") or line.startswith("-")
+            ]
+            logger.info(
+                "User corrected prompt (delta):%s",
+                ("\n" + "\n".join(delta)) if delta else " No changes",
+                # "User corrected prompt:\n'%s'\n -> \n'%s'",
+                # response,
+                # user_response,
+            )
+
+        return editor.modified_response, editor.skip
 
 
 def load_snapshot(path: Path):
@@ -621,7 +679,12 @@ argument_parser.add_argument(
     type=str,
     choices=["skip", "correct", "none"],
     default="none",
-    help="The action to take when a prompt is judged as bad",
+    help="The action to take when a prompt is judged as bad (correct implies --use-human-feedback).",
+)
+argument_parser.add_argument(
+    "--use-human-feedback",
+    action="store_true",
+    help="Whether to use human feedback for the evolution.",
 )
 argument_parser.add_argument(
     "--annotation-strategy",

@@ -32,7 +32,7 @@ class TextGeneration(Task):
         if use_prefix:
             return f"Text: {text}"
         return text
-    
+
     @abstractmethod
     def _get_text_for_datum(self, datum: DatasetDatum) -> str: ...
 
@@ -45,6 +45,3 @@ class TextGeneration(Task):
     ) -> Iterable[int]:
         # select demonstration samples uniformly at random
         return get_rng().choice(len(dataset), n_evaluation_demo, replace=False)
-
-    def _aggregate_result(self, results: list[str]) -> float:
-        return sum(results) / len(results)

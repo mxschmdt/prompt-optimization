@@ -3,7 +3,7 @@ import random
 import re
 import sys
 from abc import ABCMeta, abstractmethod
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from collections.abc import Iterable
 from functools import partial
 from typing import Any, Callable
@@ -49,7 +49,10 @@ from evoprompt.optimization import (
     PromptOptimization,
 )
 from evoprompt.task import Task
-from evoprompt.task.question_answering import QuestionAnswering
+from evoprompt.task.question_answering import (
+    BinaryQuestionAnswering,
+    ExtractiveQuestionAnswering,
+)
 from evoprompt.task.simplification import Simplification
 from evoprompt.task.summarization import Summarization
 from evoprompt.task.text_classification import TextClassification
@@ -67,9 +70,10 @@ class EvolutionAnnotationHandler:
         *,
         strategy: str,
         max_annotations: int = 5,
-        max_annotations_per_evolution: int = None,
+        max_annotations_per_generation: int = None,
     ):
         # TODO: we could also distribute the max_annotations over the different evolution steps
+        # We have one annotation handler per evolution step
         self.annotation_handlers: dict[int, AnnotationHandler] = defaultdict(
             partial(
                 AnnotationHandler,
@@ -79,7 +83,7 @@ class EvolutionAnnotationHandler:
         )
         self.strategy = strategy
         self.max_annotations = max_annotations
-        self.max_annotations_per_evolution = max_annotations_per_evolution
+        self.max_annotations_per_generation = max_annotations_per_generation
 
     def __len__(self):
         return sum(len(handler) for handler in self.annotation_handlers.values())
@@ -88,7 +92,7 @@ class EvolutionAnnotationHandler:
         return len(self) < self.max_annotations
 
     def check_do_annotation(
-        self, generation: int, update_step: int, evolution_step: int
+        self, generation: int  # , update_step: int, evolution_step: int
     ):
         if self.strategy is None:
             # disable annotation
@@ -96,9 +100,9 @@ class EvolutionAnnotationHandler:
         if self.strategy == "simple":
             # for the simple strategy, we do annotations until we reach the limit, and optionally limit the number of annotations per evolution
             if self.check_annotations_possible():
-                if self.max_annotations_per_evolution is None or (
-                    len(self.get_annotations_for_evolution(generation, update_step))
-                    < self.max_annotations_per_evolution
+                if self.max_annotations_per_generation is None or (
+                    len(self.get_annotations_for_generation(generation))
+                    < self.max_annotations_per_generation
                 ):
                     return True
         return False
@@ -113,7 +117,7 @@ class EvolutionAnnotationHandler:
         incorrect_label: str,
     ):
         self.annotation_handlers[evolution_step].add_annotation(
-            identifier=(generation, update_step),
+            generation=generation,
             prompt=prompt,
             label=label,
             incorrect_label=incorrect_label,
@@ -131,12 +135,18 @@ class EvolutionAnnotationHandler:
             return self.annotation_handlers[evolution_step].get_annotations()
         raise NotImplementedError(f"Strategy '{self.strategy}' is not implemented.")
 
-    def get_annotations_for_evolution(self, generation: int, update_step: int):
+    def get_annotations_for_generation(self, generation: int):
         return [
             sample
             for handler in self.annotation_handlers.values()
-            for sample in handler.annotated_samples[(generation, update_step)]
+            for sample in handler.annotated_samples[generation]
         ]
+
+
+EvolutionStepData = namedtuple(
+    "EvolutionStepData",
+    ["instruction", "prompt", "demonstration_data", "recent_turn", "response"],
+)
 
 
 class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
@@ -165,9 +175,16 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         self.annotation_handler = EvolutionAnnotationHandler(
             strategy=run_options["annotation_strategy"],
             max_annotations=run_options["max_annotations"],
-            max_annotations_per_evolution=run_options["max_annotations_per_evolution"],
+            max_annotations_per_generation=run_options[
+                "max_annotations_per_generation"
+            ],
         )
         self.steps_skip_judge: set[int] = {}  # set of evolution steps to skip judging
+
+        # Week keep track of evolution step (indexed by generation, update step and evolution step) inputs and outputs
+        self.evolution_step_data: dict[int, dict[int, list[EvolutionStepData]]] = (
+            defaultdict(dict)
+        )
 
     @log_calls("Performing selection")
     def select(self, prompts: list[Prompt]):
@@ -180,7 +197,10 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         # of N prompts. The probability of selecting the i-th prompt as a parent can be expressed as
         # pi = si / Σj=1->N sj.
         # add small value to avoid zero chance of selection for some prompts
-        scores = [prompt.score + 1e-6 for prompt in prompts]
+        scores = [
+            prompt.scores[self.task.metric_name_optimize_for] + 1e-6
+            for prompt in prompts
+        ]
         selection_probabilities = [score / sum(scores) for score in scores]
         return get_rng().choice(
             prompts, size=2, replace=False, p=selection_probabilities
@@ -212,6 +232,8 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         evolution_judgements = []
         num_user_interactions = 0
         prompt_templates = list(self._prompt_template)
+        # Initialize data for evolution steps; this will also clear the data from previous runs
+        self.evolution_step_data[generation][update_step] = []
         for idx, (prompt, demo_messages) in enumerate(prompt_templates, start=1):
             if demo_messages is not None:
                 template_demo.extend(demo_messages)
@@ -251,6 +273,17 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 judge_history=evolutions_steps[:-1],
             )
             response = resolution.response
+
+            # Store model inputs and outputs for logging and user interaction
+            self.evolution_step_data[generation][update_step].append(
+                EvolutionStepData(
+                    instruction=SYSTEM_MESSAGE,
+                    prompt=prompt,
+                    demonstration_data=messages_demos,
+                    recent_turn=recent_turn,
+                    response=response,
+                )
+            )
 
             logger.debug(
                 "Performed evolution step %d:\n\tInputs: %s\n\tResponse: %s\n\tJudgeResolution: %s",
@@ -331,6 +364,7 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         evolution_step: int,
         judge_history=None,
     ):
+        # TODO allow to decide on randomness depending on evolution step
         resolution, judgement, recent_turn, usage, all_judgements = (
             self._get_model_response(
                 prompt,
@@ -339,8 +373,6 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 fn_check_for_annotation=partial(
                     self.annotation_handler.check_do_annotation,
                     generation=generation,
-                    update_step=update_step,
-                    evolution_step=evolution_step,
                 ),
                 disable_judge=evolution_step in self.steps_skip_judge,
             )
@@ -437,11 +469,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         num_user_interactions: int,
     ):
         if wandb.run is not None:
-            best_prompt = max(prompts, key=lambda prompt: prompt.score)
-            prompt_score_avg = sum(p.score for p in prompts) / len(prompts)
+            # Log best and average prompt scores using metric_name_optimize_for
+            scores = [p.scores[self.task.metric_name_optimize_for] for p in prompts]
+            best_prompt = max(scores)
+            prompt_score_avg = sum(scores) / len(prompts)
             wandb.log(
                 {
-                    "validation/best_prompt": best_prompt.score,
+                    "validation/best_prompt": best_prompt,
                     "validation/avg_prompt": prompt_score_avg,
                     "iteration": iteration,
                     "generation": iteration,
@@ -451,14 +485,15 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 },
             )
 
-    def log_test_performance(self, test_performance: float):
+    def log_test_performance(self, test_performance: dict):
         if wandb.run is not None:
-            wandb.log(
-                {
-                    f"test/{self.task.metric_name}": test_performance,
-                    "test/score": test_performance,
-                }
-            )
+            dict_to_log = {
+                f"test/{metric}": value for metric, value in test_performance.items()
+            }
+            dict_to_log["test/score"] = test_performance[
+                self.task.metric_name_optimize_for
+            ]
+            wandb.log(dict_to_log)
 
     def log_model_usage(
         self, *, evaluation_usage: ModelUsage, evolution_usage: ModelUsage
@@ -536,13 +571,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         *,
         generation: int,
         update_step: int,
-        total_update_step: int,
+        population_size: int,
     ):
         super().log_prompt(
             prompt,
             generation=generation,
             update_step=update_step,
-            total_update_step=total_update_step,
+            total_update_step=generation * population_size + update_step,
         )
 
     @weave.op()
@@ -563,7 +598,9 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         )
 
         # TODO allow setting this parameter via run_options & command line
-        max_iteration_tries_without_improvement = 2
+        patience_human_feedback = 2
+        # save whether we use human feedback for the whole run
+        use_human_feedback = self.use_human_feedback
 
         with weave.attributes({"run_name": self.run_name}):
 
@@ -576,31 +613,61 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                 # TODO: what to do if the iteration does not improve over the previous generation even with human feedback?
                 # this design allows us to introduce a `max_human_feedback_iterations` parameter if needed
 
+                # Disable human feedback at the beginning of an iteration
+                self.use_human_feedback = False
                 iteration_try_for_generation = 0
-                iteration_has_improved = False
                 iteration_num_user_interactions = 0
-                while iteration_try_for_generation == 0 or (
-                    self.annotation_handler.check_annotations_possible()
-                    and not iteration_has_improved
-                    and iteration_try_for_generation
-                    < max_iteration_tries_without_improvement
-                ):
-                    if (
-                        self.run_options["judge_action"] != "correct"
-                        or iteration_try_for_generation > 0
+                while (
+                    use_human_feedback
+                    and self.annotation_handler.check_do_annotation(generation=t)
+                    and iteration_try_for_generation < patience_human_feedback + 1
+                ) or iteration_try_for_generation == 0:
+                    logger.info(
+                        "Starting generation %d (try %d).",
+                        t,
+                        iteration_try_for_generation,
+                    )
+                    # Use human feedback only for the last iteration
+                    if use_human_feedback and (
+                        patience_human_feedback == iteration_try_for_generation
                     ):
-                        self.judge_action = self.run_options["judge_action"]
-                        logger.info(
-                            "Re-running generation %d (try %d) with human feedback",
-                            t,
-                            iteration_try_for_generation,
-                        )
-                    else:
-                        # the user-chosen judge action is "correct" but this is the first iteration, so we use "skip"
-                        # and check if user interaction is neccessary at all or if we can improve the prompt without it
-                        # this is a proxy for an oracle that could tell us if the current iteration will improve over the previous generation
-                        # but since no such oracle exists, we need to run the iteration twice in that case
-                        self.judge_action = "none"
+                        self.use_human_feedback = True
+
+                        # If judge is not used, then we ask the human immediately to correct the worst n prompts
+                        if self.judge_model is None:
+                            if self.annotation_handler.check_do_annotation(
+                                generation=t
+                            ):
+                                # Ask the user to correct the worst prompts
+                                logger.info(
+                                    "Getting human feedback on worst prompts for generation %d (try %d).",
+                                    t,
+                                    iteration_try_for_generation,
+                                )
+                                new_population, num_user_interactions = (
+                                    # Use recent evolutions from the current generation
+                                    self._evolve_with_human_feedback(
+                                        evolutions=new_evolutions
+                                    )
+                                )
+                                # Log metrics to wandb
+                                self.log_iteration(
+                                    t,
+                                    prompts=new_population,
+                                    num_failed_automatic_evolutions=num_failed_automatic_evolutions,
+                                    iteration_try_for_generation=iteration_try_for_generation,
+                                    num_user_interactions=iteration_num_user_interactions
+                                    + num_user_interactions,
+                                )
+
+                                # End current generation after asking the user to correct the worst prompts
+                                break
+                        else:
+                            logger.info(
+                                "Re-running generation %d (try %d) with human feedback.",
+                                t,
+                                iteration_try_for_generation,
+                            )
 
                     prompts_current_evolution = self.P[t - 1]
 
@@ -648,18 +715,17 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                             evolved_prompt = self.add_prompt(
                                 evolved_prompt,
                                 parents=(pr1, pr2),
-                                meta={
-                                    "gen": t,
-                                    "source": prompt_source,
-                                    "judgements": judgements,
-                                },
+                                generation=t,
+                                update_step=i,
+                                source=prompt_source,
+                                judgements=judgements,
                             )
                             self.total_evaluation_usage += evolved_prompt.usage
                             self.log_prompt(
                                 evolved_prompt,
                                 generation=t,
                                 update_step=i,
-                                total_update_step=t * self.population_size + i,
+                                population_size=self.population_size,
                             )
 
                             new_evolutions.append(evolved_prompt)
@@ -674,17 +740,20 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     )
 
                     best_score_fn = lambda population: max(
-                        prompt.score for prompt in population
+                        prompt.scores[self.task.metric_name_optimize_for]
+                        for prompt in population
                     )
-
-                    iteration_has_improved = best_score_fn(
-                        new_population
-                    ) > best_score_fn(prompts_current_evolution)
-                    if not iteration_has_improved:
+                    best_score = best_score_fn(new_population)
+                    iteration_has_improved = best_score > best_score_fn(
+                        prompts_current_evolution
+                    )
+                    if iteration_has_improved:
                         logger.info(
-                            "Generation %d did not improve over previous generation.",
+                            "Generation %d improved over previous generation after %d tries.",
                             t,
+                            iteration_try_for_generation + 1,
                         )
+                        break
 
                     # log metrics to wandb
                     self.log_iteration(
@@ -696,6 +765,13 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     )
                     iteration_try_for_generation += 1
 
+                    logger.info(
+                        "Generation %d did not improve over previous generation for %d consecutive %s.",
+                        t,
+                        iteration_try_for_generation,
+                        "try" if iteration_try_for_generation == 1 else "tries",
+                    )
+
                 # store new generation
                 self.P.append(new_population)
                 self.save_snapshot()
@@ -703,13 +779,21 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             self.save_snapshot()
             # Line 8: Return the best prompt, p∗, among the final population PT:
             # p∗ ← argmaxp∈PT f(p, D)
-            p = max(self.P[-1], key=lambda prompt: self.all_prompts[prompt.id].score)
+            p = max(
+                self.P[-1],
+                key=lambda prompt: self.all_prompts[prompt.id].scores[
+                    self.task.metric_name_optimize_for
+                ],
+            )
             logger.info(
-                "Best prompt with score %.2f: %s (Source: %s - Gen: %d)",
-                p.score,
+                "Best prompt with score %s: %s (Optimized for metric: %s - Source: %s - Gen: %d)",
+                " - ".join(
+                    f"{metric}: {value:.4f}" for metric, value in p.scores.items()
+                ),
                 p,
-                p.meta["source"],
-                p.meta["gen"],
+                self.task.metric_name_optimize_for,
+                p.source,
+                p.generation,
             )
 
             # We pick the prompt with the highest score on the development set and report its score on the testset.
@@ -722,9 +806,14 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             )
 
             logger.info(
-                "Best prompt on test set: %s %s",
-                test_performance,
-                self.task.metric_name,
+                "Best prompt on test set: %s (Optimized for %s)",
+                " - ".join(
+                    [
+                        f"{metric}: {value:.4f}"
+                        for metric, value in test_performance.items()
+                    ]
+                ),
+                self.task.metric_name_optimize_for,
             )
             logger.info(
                 "Usage (evolution model / evaluation model / total): %s / %s / %s",
@@ -734,6 +823,179 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
             )
 
         return self.total_evolution_usage, self.total_evaluation_usage
+
+    def _evolve_with_human_feedback(
+        self,
+        *,
+        evolutions: list[Prompt],
+    ):
+        # NOTE hardcoded values for now
+        percentil_worst_prompts = 0.15  # float or None to disable
+        num_worst_prompts = (
+            3  # int for absolute number or float in (0,1] for percentage
+        )
+        if isinstance(num_worst_prompts, float) and 0 < num_worst_prompts <= 1:
+            num_worst_prompts = int(num_worst_prompts * self.population_size)
+
+        # We can only ask the user to correct evolved prompts
+        # and we do not consider base prompts since we want to immprove the evolution
+        # We also keep track of the indices so that we can replace the worst prompts
+        prompts_for_human_feedback: list[tuple[Prompt, int]] = [
+            (prompt, idx)
+            for idx, prompt in enumerate(evolutions)
+            if prompt.source == "evolution"
+        ]
+
+        prompts_for_human_feedback = sorted(
+            prompts_for_human_feedback,
+            key=lambda prompt_idx_tuple: prompt_idx_tuple[0].scores[
+                self.task.metric_name_optimize_for
+            ],
+        )
+        if percentil_worst_prompts is not None:
+            # Take the worst prompts that are within the percentil_worst_prompts
+            worst_score = prompts_for_human_feedback[0][0].scores[
+                self.task.metric_name_optimize_for
+            ]
+            best_score = prompts_for_human_feedback[-1][0].scores[
+                self.task.metric_name_optimize_for
+            ]
+            if worst_score == best_score:
+                # If all prompts have the same score, we consider all prompts to be the worst
+                num_worst_prompts = len(prompts_for_human_feedback)
+            else:
+                # At this point, best_score > worst_score
+                # Calculate the number of prompts that are within the percentil_worst_prompts
+                num_worst_prompts_percentil = len(
+                    [
+                        (prompt, idx)
+                        for prompt, idx in prompts_for_human_feedback
+                        if (
+                            prompt.scores[self.task.metric_name_optimize_for]
+                            - worst_score
+                        )
+                        / (best_score - worst_score)
+                        <= percentil_worst_prompts
+                    ]
+                )
+            # Take the worst num_worst_prompts prompts
+            # TODO min or max?
+            num_worst_prompts = min(num_worst_prompts, num_worst_prompts_percentil)
+        worst_prompts = prompts_for_human_feedback[:num_worst_prompts]
+
+        logger.info(
+            "Asking user to correct the worst %d prompts: %s\nAll prompts: %s",
+            num_worst_prompts,
+            worst_prompts,
+            evolutions,
+        )
+
+        for prompt_to_correct, update_step in worst_prompts:
+            if not self.annotation_handler.check_do_annotation(
+                generation=prompt_to_correct.generation
+            ):
+                # Respect the annotation limit
+                continue
+            assert prompt_to_correct.update_step == update_step, "Update step mismatch."
+
+            evolution_steps_data = self.evolution_step_data[
+                prompt_to_correct.generation
+            ][prompt_to_correct.update_step]
+            # NOTE We need to keep track of the evolution steps where the user corrected the prompt
+            # In the following, this is a bit hacky, but it works for now
+            evolution_steps_with_human_feedback = ""
+            num_user_interactions = 0
+            # We have to show each evolution step to the user since we will use the result as demonstration data
+            # TODO Shall we perform the evolution steps using the evolution model again?
+            for evolution_step_idx, evolution_step_data in enumerate(
+                evolution_steps_data, start=1
+            ):
+                assert (
+                    len(evolution_step_data.recent_turn) == 1
+                ), "Single turn expected."
+
+                instruction = evolution_step_data.instruction
+                prompt = evolution_step_data.prompt
+                demonstration_data = evolution_step_data.demonstration_data
+                # Add the last user input to the current input
+                if evolution_steps_with_human_feedback != "":
+                    evolution_steps_with_human_feedback += (
+                        "\n\n"
+                        + evolution_step_data.recent_turn[0]["content"].split("\n\n")[
+                            -1
+                        ]
+                    )
+                else:
+                    evolution_steps_with_human_feedback = (
+                        evolution_step_data.recent_turn[0]["content"]
+                    )
+                original_response = evolution_step_data.response
+                response_from_human, skip = self.ask_user_correct_response(
+                    instruction=instruction,
+                    response=original_response,
+                    history=demonstration_data,
+                    recent_turn=[
+                        self.evolution_model._get_user_message(
+                            evolution_steps_with_human_feedback
+                        )
+                    ],
+                    judge_response=None,
+                )
+                if not skip:
+                    # Use human feedback for demonstration data
+                    self.annotation_handler.add_annotation(
+                        generation=prompt_to_correct.generation,
+                        update_step=prompt_to_correct.update_step,
+                        evolution_step=evolution_step_idx,
+                        prompt=prompt,
+                        label=response_from_human,
+                        incorrect_label=original_response,
+                    )
+                    num_user_interactions += 1
+                    evolution_steps_with_human_feedback += "\n\n" + response_from_human
+
+                else:
+                    # Skip the evolution step
+                    evolution_steps_with_human_feedback += "\n\n" + original_response
+
+            # Extract the corrected prompt from the response after the last evolution step
+            corrected_prompt = self.parse_response(response_from_human)
+            # Add the corrected prompts to the population
+            if corrected_prompt is not None:
+                # Add the corrected prompt to the population
+                parent_ids = self.family_tree[prompt_to_correct.id]
+                assert (
+                    parent_ids is not None
+                ), "Parent IDs should not be None for evolved prompts."
+                parents = (
+                    self.all_prompts[parent_ids[0]],
+                    self.all_prompts[parent_ids[1]],
+                )
+                corrected_prompt = self.add_prompt(
+                    corrected_prompt,
+                    parents=parents,
+                    generation=prompt_to_correct.generation,
+                    update_step=prompt_to_correct.update_step,
+                    source="corrected",
+                    judgements=None,
+                )
+                self.total_evaluation_usage += corrected_prompt.usage
+                self.log_prompt(
+                    corrected_prompt,
+                    generation=prompt_to_correct.generation,
+                    update_step=prompt_to_correct.update_step,
+                    population_size=self.population_size,
+                )
+
+                # Replace the evolved prompts with the corresponding corrected prompt
+                evolutions[update_step] = corrected_prompt
+            else:
+                logger.info(
+                    "Could not extract prompt from response '%s'.",
+                    response_from_human,
+                )
+
+        return evolutions, num_user_interactions
 
     def _get_model_response(
         self,
@@ -788,11 +1050,11 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
         # NOTE: for now we just use a random response
         response, judge_response, judgement = random.choice(responses)
         resolution = self.resolve_bad_response(
-            prompt,
-            response,
-            demo_messages,
-            recent_turn,
-            judge_response,
+            instruction=SYSTEM_MESSAGE,
+            response=response,
+            history=demo_messages,
+            recent_turn=recent_turn,
+            judge_response=judge_response,
             fn_check_for_annotation=fn_check_for_annotation,
         )
 
@@ -869,15 +1131,23 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             for prompt in (prompts_current_evolution + new_evolutions)
             if prompt is not None
         ]
-        retain_prompts = sorted(prompts, key=lambda p: p.score, reverse=True)[
-            : self.population_size
-        ]
+        retain_prompts = sorted(
+            prompts,
+            key=lambda p: p.scores[self.task.metric_name_optimize_for],
+            reverse=True,
+        )[: self.population_size]
         return retain_prompts
 
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = GA_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -906,7 +1176,13 @@ class GeneticAlgorithmWithCot(GeneticAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = GA_COT_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -939,7 +1215,13 @@ class GeneticAlgorithmWithCot1(GeneticAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = GA_COT_HF1_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -984,7 +1266,8 @@ class DifferentialEvolution(EvolutionAlgorithm):
 
         # DE needs best prompt for evolution
         best_prompt_current_evolution = max(
-            prompts_current_evolution, key=lambda prompt: prompt.score
+            prompts_current_evolution,
+            key=lambda prompt: prompt.scores[self.task.metric_name_optimize_for],
         )
         basic_prompt = prompts_current_evolution[current_iteration]
 
@@ -1026,7 +1309,9 @@ class DifferentialEvolution(EvolutionAlgorithm):
         population = [
             (
                 new_prompt
-                if new_prompt is not None and new_prompt.score > current_prompt.score
+                if new_prompt is not None
+                and new_prompt.scores[self.task.metric_name_optimize_for]
+                > current_prompt.scores[self.task.metric_name_optimize_for]
                 else current_prompt
             )
             for current_prompt, new_prompt in zip(
@@ -1038,7 +1323,13 @@ class DifferentialEvolution(EvolutionAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = DE_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1067,7 +1358,13 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = DE_COT_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1100,7 +1397,13 @@ class DifferentialEvolutionWithCotAndHumanFeedback1(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = DE_COT_HF1_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1133,7 +1436,13 @@ class DifferentialEvolutionWithCotAndHumanFeedback2(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, QuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = DE_COT_HF2_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):

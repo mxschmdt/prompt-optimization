@@ -2,7 +2,7 @@ import logging
 import re
 from abc import abstractmethod
 from functools import lru_cache
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from datasets import Dataset
 from evaluate import load as load_metric
@@ -11,6 +11,7 @@ from llama_cpp import LlamaGrammar
 from evoprompt.task.base_prompts import BasePromptsFromGenerationMixin
 from evoprompt.opt_types import ModelUsage
 from evoprompt.task.task import DatasetDatum, Task
+from evoprompt.task.text_classification import TextClassification
 from evoprompt.utils import get_rng
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ def extractive_qa_grammar_fn(context: str, verbose: bool = False):
     return LlamaGrammar.from_string(f"root ::= {grammar_str}", verbose=verbose)
 
 
-class QuestionAnswering(Task):
+class ExtractiveQuestionAnswering(Task):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -101,13 +102,13 @@ class QuestionAnswering(Task):
         pass
 
     def _parse_response(self, response: str) -> str:
-        if self.use_grammar:
-            return response
         # if we do not use a grammar, we need to extract the answer from the response
         # otherwise the answer is from the context as enforced by the grammar
+        if self.use_grammar:
+            return response
         prefix_to_match = self._get_prediction_prefix().replace(" ", r"\s?")
         matches = re.findall(
-            # regex that matches class labels after prediction prefix
+            # regex that matches any character after prediction prefix
             rf"(?:{prefix_to_match})?(.+)",
             response.splitlines()[-1],
             flags=re.IGNORECASE,
@@ -118,22 +119,18 @@ class QuestionAnswering(Task):
         else:
             return response
 
-    def _evaluate_sample(self, response: str, datum: DatasetDatum) -> float:
+    def _evaluate_sample(self, response: str, datum: DatasetDatum) -> dict:
         _id = self._get_id_from_datum(datum)
         gold_answers = self._get_gold_label_for_datum(datum)
         response = response.lower()
 
-        result = self.metric.compute(
+        return self.metric.compute(
             predictions=[{"prediction_text": response, "id": _id}],
             references=[{"answers": gold_answers, "id": _id}],
         )
-        return result["f1"]
 
     @abstractmethod
     def _get_gold_label_for_datum(self, datum: DatasetDatum): ...
-
-    def _aggregate_result(self, results: list[float]) -> float:
-        return sum(results) / len(results)
 
     def evaluate(
         self,
@@ -168,11 +165,11 @@ class QuestionAnswering(Task):
         return super().evaluate(prompt, dataset, parent_histories, no_early_stopping)
 
     @property
-    def metric_name(self):
+    def metric_name_optimize_for(self):
         return "f1"
 
 
-class SQuAD(BasePromptsFromGenerationMixin, QuestionAnswering):
+class SQuAD(BasePromptsFromGenerationMixin, ExtractiveQuestionAnswering):
     shorthand = "squad"
     num_generated_base_prompts = 10
 
@@ -208,3 +205,51 @@ class SQuAD(BasePromptsFromGenerationMixin, QuestionAnswering):
         )
         sources.append("baseprompt_manual")
         return prompts, sources
+
+
+class BinaryQuestionAnswering(TextClassification):
+    @staticmethod
+    def _get_prediction_prefix():
+        return "Answer: "
+
+
+class StrategyQA(BasePromptsFromGenerationMixin, BinaryQuestionAnswering):
+    shorthand = "strategyqa"
+    num_generated_base_prompts = 10
+
+    def load_validation_set(
+        self, validation_dataset: str | None, validation_split: str | None
+    ):
+        return super().load_validation_set(
+            "evoprompt/data/strategyqa",
+            "train",
+        )
+
+    def load_test_set(self, test_dataset: str, test_split: str | None):
+        return super().load_test_set(
+            "evoprompt/data/strategyqa",
+            "validation",
+        )
+
+    def _get_text_for_datum(self, datum: DatasetDatum) -> str:
+        return datum["question"]
+
+    def _get_prompt_text_prefix(self) -> str:
+        return "Question: "
+
+    def _get_label_mapping(self) -> Mapping:
+        positive_labels = ["yes", "true", "correct", "positive"]
+        negative_labels = ["no", "false", "incorrect", "negative"]
+        # map positive labels to 0 and negative labels to 1
+        return {label: True for label in positive_labels} | {
+            label: False for label in negative_labels
+        }
+
+    @lru_cache
+    def _get_inverse_label_mapping(self):
+        # Just inverting the label mapping would not work because the labels are not unique
+        # e.g. "yes" and "true" both map to 0
+        return {True: "yes", False: "no"}
+
+    def _get_gold_label_for_datum(self, datum: DatasetDatum):
+        return datum["answer"]

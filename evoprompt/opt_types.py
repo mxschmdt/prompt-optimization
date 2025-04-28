@@ -52,30 +52,25 @@ class JudgeResolution(NamedTuple):
     skip: bool = False
 
 
-class PromptMeta(TypedDict):
-    gen: int
-    source: PromptSource
-    judgements: list[Judgement]
-
-
 @dataclass(frozen=True)
 class Prompt:
     content: str
-    score: float
+    scores: dict
+    generation: int
+    update_step: int
+    source: PromptSource
+    judgements: list[Judgement] | None
     usage: ModelUsage
     evaluation_history: list[float] = field(
         repr=False
     )  # list of scores pollutes the repr in the logs
-    meta: dict = field(default_factory=dict)
     id: str = field(default_factory=lambda: uuid4().hex)
 
     def __str__(self) -> str:
         return self.content
 
     def __hash__(self) -> int:
-        return (
-            hash(self.content) + hash(self.score) + hash(frozenset(self.meta.items()))
-        )
+        return hash(self.content) + hash(self.score)
 
 
 class OptTypeEncoder(json.JSONEncoder):
