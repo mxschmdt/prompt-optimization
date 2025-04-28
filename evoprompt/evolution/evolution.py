@@ -49,7 +49,10 @@ from evoprompt.optimization import (
     PromptOptimization,
 )
 from evoprompt.task import Task
-from evoprompt.task.question_answering import ExtractiveQuestionAnswering
+from evoprompt.task.question_answering import (
+    BinaryQuestionAnswering,
+    ExtractiveQuestionAnswering,
+)
 from evoprompt.task.simplification import Simplification
 from evoprompt.task.summarization import Summarization
 from evoprompt.task.text_classification import TextClassification
@@ -737,7 +740,8 @@ class EvolutionAlgorithm(PromptOptimization, metaclass=ABCMeta):
                     )
 
                     best_score_fn = lambda population: max(
-                        prompt.scores[self.task.metric_name_optimize_for] for prompt in population
+                        prompt.scores[self.task.metric_name_optimize_for]
+                        for prompt in population
                     )
                     best_score = best_score_fn(new_population)
                     iteration_has_improved = best_score > best_score_fn(
@@ -1127,15 +1131,23 @@ class GeneticAlgorithm(EvolutionAlgorithm):
             for prompt in (prompts_current_evolution + new_evolutions)
             if prompt is not None
         ]
-        retain_prompts = sorted(prompts, key=lambda p: p.scores[self.task.metric_name_optimize_for], reverse=True)[
-            : self.population_size
-        ]
+        retain_prompts = sorted(
+            prompts,
+            key=lambda p: p.scores[self.task.metric_name_optimize_for],
+            reverse=True,
+        )[: self.population_size]
         return retain_prompts
 
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = GA_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1164,7 +1176,13 @@ class GeneticAlgorithmWithCot(GeneticAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = GA_COT_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1197,7 +1215,13 @@ class GeneticAlgorithmWithCot1(GeneticAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = GA_COT_HF1_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1299,7 +1323,13 @@ class DifferentialEvolution(EvolutionAlgorithm):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = DE_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1328,7 +1358,13 @@ class DifferentialEvolutionWithCot(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = DE_COT_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1361,7 +1397,13 @@ class DifferentialEvolutionWithCotAndHumanFeedback1(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = DE_COT_HF1_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
@@ -1394,7 +1436,13 @@ class DifferentialEvolutionWithCotAndHumanFeedback2(DifferentialEvolution):
     @property
     def _prompt_template(self):
         if isinstance(
-            self.task, (TextClassification, Summarization, ExtractiveQuestionAnswering)
+            self.task,
+            (
+                TextClassification,
+                Summarization,
+                ExtractiveQuestionAnswering,
+                BinaryQuestionAnswering,
+            ),
         ):
             demonstration_data = DE_COT_HF2_DEMONSTRATION_DATA_SIM
         elif isinstance(self.task, Simplification):
