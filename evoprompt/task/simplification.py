@@ -1,3 +1,4 @@
+from abc import abstractmethod
 import logging
 
 from evaluate import load as load_metric
@@ -16,11 +17,11 @@ class Simplification(TextGeneration):
         self.metric = load_metric("evaluate-metric/sari")
 
     def compute_metric(self, datum: DatasetDatum, prediction: str) -> float:
-        gold_label = self._get_gold_label_generation_for_datum(datum)
+        gold_labels = self._get_gold_label_generations_for_datum(datum)
         return self.metric.compute(
             sources=[self._get_text_for_datum(datum)],
             predictions=[prediction],
-            references=[gold_label],
+            references=[gold_labels],
         )
 
     @staticmethod
@@ -30,6 +31,12 @@ class Simplification(TextGeneration):
     @property
     def metric_name_optimize_for(self):
         return "sari"
+
+    @abstractmethod
+    # This method is needed for metric computation which needs several gold labels
+    def _get_gold_label_generations_for_datum(
+        self, datum: DatasetDatum
+    ) -> list[str]: ...
 
 
 class ASSET(BasePromptsFromJsonMixin, Simplification):
@@ -55,4 +62,20 @@ class ASSET(BasePromptsFromJsonMixin, Simplification):
 
     @staticmethod
     def _get_gold_label_generation_for_datum(datum: DatasetDatum) -> str:
+        # ASSET has multiple simplifications for each datum
+        # we take the first one as the gold label
+        return datum["simplifications"][0]
+
+    @staticmethod
+    def _get_gold_label_generations_for_datum(datum: DatasetDatum) -> list[str]:
         return datum["simplifications"]
+
+
+class ASSETAll(ASSET):
+    shorthand = "asset-all"
+
+    @staticmethod
+    def _get_gold_label_generation_for_datum(datum: DatasetDatum) -> str:
+        # ASSET has multiple simplifications for each datum
+        # Using all simplifications as gold label might improve performance
+        return str(datum["simplifications"])
