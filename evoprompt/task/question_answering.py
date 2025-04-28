@@ -4,7 +4,7 @@ from abc import abstractmethod
 from functools import lru_cache
 from typing import Iterable, Mapping
 
-from datasets import Dataset
+from datasets import Dataset, load_dataset
 from evaluate import load as load_metric
 from llama_cpp import LlamaGrammar
 
@@ -168,6 +168,15 @@ class ExtractiveQuestionAnswering(Task):
     def metric_name_optimize_for(self):
         return "f1"
 
+    @property
+    def base_prompts(self):
+        prompts, sources = super().base_prompts
+        prompts.append(
+            "In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."
+        )
+        sources.append("baseprompt_manual")
+        return prompts, sources
+
 
 class SQuAD(BasePromptsFromGenerationMixin, ExtractiveQuestionAnswering):
     shorthand = "squad"
@@ -197,14 +206,21 @@ class SQuAD(BasePromptsFromGenerationMixin, ExtractiveQuestionAnswering):
         # TODO use all answers -- does this actually happen in any QA dataset??
         return self._get_gold_label_for_datum(datum)["text"][0]
 
-    @property
-    def base_prompts(self):
-        prompts, sources = super().base_prompts
-        prompts.append(
-            "In this task, you are given a context and a question. The task is to answer the question given the context. Return only the answer without any other text. Make sure that the answer is taken directly from the context."
+
+class TechQA(SQuAD):
+    shorthand = "techqa"
+
+    def load_validation_set(
+        self, validation_dataset: str | None, validation_split: str | None
+    ):
+        return load_dataset(
+            "evoprompt/data/techqa", name="rc", answer_only=True, split="train"
         )
-        sources.append("baseprompt_manual")
-        return prompts, sources
+
+    def load_test_set(self, test_dataset: str, test_split: str | None):
+        return load_dataset(
+            "evoprompt/data/techqa", name="rc", answer_only=True, split="validation"
+        )
 
 
 class BinaryQuestionAnswering(TextClassification):

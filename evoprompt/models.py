@@ -196,7 +196,7 @@ class LLMModel(ABC):
         }
 
     def _get_assistant_message(self, content: str) -> ChatMessage:
-        assert isinstance(content, str), "Assistant message must be a string"
+        assert isinstance(content, str), f"Assistant message must be a string (got {content})"
         return {
             "role": "assistant",
             "content": content,
