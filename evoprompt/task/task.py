@@ -82,14 +82,16 @@ class ParentBaselineBasedStopping(EarlyStoppingMonitor):
         if self.num_calls < self.start_after:
             return False
 
-        parent_values = [  # get the metric value of the parents at the current step
-            (
-                parent_history[self.num_calls - 1]
-                if len(parent_history) >= self.num_calls
-                else parent_history[-1]  # extend with last value
-            )
-            for parent_history in self.parent_histories
-        ]
+        parent_values = (
+            [  # get the metric value of the parents at the current step
+                (
+                    parent_history[self.num_calls - 1]
+                    if len(parent_history) >= self.num_calls
+                    else parent_history[-1]  # extend with last value
+                )
+                for parent_history in self.parent_histories
+            ]
+        )
         self.improvement_memory.append(
             score - max(parent_values)  # compare with the best parent
         )
@@ -143,7 +145,9 @@ class SimpleStrategy(EvaluationStrategy):
     def get_dataset_iterator(
         self, dataset: Dataset, parent_histories: ParentHistories | None
     ):
-        return tqdm(dataset, desc="evaluating prompt", leave=False, disable=None)
+        return tqdm(
+            dataset, desc="evaluating prompt", leave=False, disable=None
+        )
 
     def should_stop(self, score: float) -> bool:
         return False
@@ -212,7 +216,9 @@ class HardestFirstStrategy(ShortestFirstStrategy):
 
         # we use a forced improvement based stopping criterion to stop the
         # evaluation when the model does just as bad as the parents on the hardest samples
-        num_hard_samples = len(list(filter(lambda x: x <= 0, average_metric_changes)))
+        num_hard_samples = len(
+            list(filter(lambda x: x <= 0, average_metric_changes))
+        )
         self.early_stopping = ParentBaselineBasedStopping(
             parent_histories,
             start_after=num_hard_samples,
@@ -267,7 +273,9 @@ class Task(metaclass=ABCMeta):
         self.force_task_input_prefix = False
         self.force_task_prediction_prefix = False
 
-        self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(self)
+        self.evaluation_strategy = get_evaluation_strategy(evaluation_strategy)(
+            self
+        )
         logger.info(
             f"using evaluation strategy: {self.evaluation_strategy.__class__.__name__}"
         )
@@ -286,14 +294,14 @@ class Task(metaclass=ABCMeta):
         )
 
         if self.debug and len(self.validation_dataset) > 10:
-            self.validation_dataset = self.validation_dataset.shuffle(42).select(
-                range(10)
-            )
+            self.validation_dataset = self.validation_dataset.shuffle(
+                42
+            ).select(range(10))
         elif len(self.validation_dataset) > 200:
             # NOTE currently we select a subset as validation set
-            self.validation_dataset = self.validation_dataset.shuffle(42).select(
-                range(200)
-            )
+            self.validation_dataset = self.validation_dataset.shuffle(
+                42
+            ).select(range(200))
 
         self.test_dataset = self.load_test_set(test_dataset, test_split)
         if self.debug and len(self.test_dataset) > 5:
@@ -381,16 +389,21 @@ class Task(metaclass=ABCMeta):
                 results[metric].append(score)
             current_metrics = self._aggregate_result(results)
             dataset_iterator.set_postfix(
-                {metric: f"{score:.4f}" for metric, score in current_metrics.items()}
+                {
+                    metric: f"{score:.4f}"
+                    for metric, score in current_metrics.items()
+                }
             )
             evaluation_usage += usage
             evaluation_history.append(current_metrics)
-            metric_score_optimize_for = current_metrics[self.metric_name_optimize_for]
+            metric_score_optimize_for = current_metrics[
+                self.metric_name_optimize_for
+            ]
             if not no_early_stopping and self.evaluation_strategy.should_stop(
                 metric_score_optimize_for
             ):
                 logger.info(
-                    f"Early stopping after {len(results)} samples with {self.metric_name} of {metric_score_optimize_for:.4f}"
+                    f"Early stopping after {len(results)} samples with {self.metric_name_optimize_for} of {metric_score_optimize_for:.4f}"
                 )
                 break
 
@@ -484,10 +497,15 @@ class Task(metaclass=ABCMeta):
 
     @abstractmethod
     # This method is needed for the demonstration examples.
-    def _get_gold_label_generation_for_datum(self, datum: DatasetDatum) -> str: ...
+    def _get_gold_label_generation_for_datum(
+        self, datum: DatasetDatum
+    ) -> str: ...
 
     def _aggregate_result(self, results: dict[str, list]) -> float:
-        return {metric: sum(values) / len(values) for metric, values in results.items()}
+        return {
+            metric: sum(values) / len(values)
+            for metric, values in results.items()
+        }
 
     @property
     @abstractmethod
