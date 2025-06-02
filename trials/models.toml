@@ -1,0 +1,37 @@
+command_template="""\
+    enroot start --rw --mount {workdir}:{workdir} vscode-server \
+    /opt/miniconda3/bin/conda run --name evoprompt --cwd {workdir} python {workdir}/main.py {mode} {**parameters}
+"""
+
+[sbatch.parameters]
+partition = "gpu"
+gpus = 1
+mail-type = "END,FAIL"
+mail-user = "griesshaber@hdm-stuttgart.de"
+cpus-per-task = 6
+nodelist = "tars"
+job-name = "evoprompt-models-{hf-model}-{task}"
+
+[matrix.parameters]
+workdir="/home/ma/g/griesshaber/evoprompt"
+evaluation-strategy = "shortest-first"
+wandb-project = "models"
+n-evaluation-demo = 1
+evolution-engine = "hfchat"
+seed = 42
+evolution-demo-source = "static"
+max-generation-tries = 4
+mode = [
+    "--judge-engine=none --evolution-algorithm=de", # baseline
+    "--judge-engine=hfchat --evolution-algorithm=de-cot" # CoI + Judge
+]
+
+[matrix.jobs]
+task = "sst2"
+# task = ["squad", "sst2", "sst5", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
+
+hf-model = [
+    "google/gemma7b-it",
+    "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
+    "meta-llama/Meta-Llama-3.1-8B-Instruct"
+]

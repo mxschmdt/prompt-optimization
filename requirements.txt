@@ -1,6 +1,6 @@
 llama-cpp-python
 torch
-transformers
+transformers==4.51.3 # Ensure to use a compatible version of transformers with the quen models
 accelerate
 numpy
 datasets>=2.20
