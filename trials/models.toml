@@ -31,7 +31,7 @@ task = "sst2"
 # task = ["squad", "sst2", "sst5", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
 
 hf-model = [
-    "google/gemma7b-it",
+    "google/gemma-7b-it",
     "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
     "meta-llama/Meta-Llama-3.1-8B-Instruct"
 ]
