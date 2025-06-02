@@ -176,7 +176,9 @@ def paraphrase_prompt(
             # add paraphrase only if unique_paraphrases==True and (if not already present or if the attempts run out)
             paraphrases.append(paraphrase)
 
-    assert len(paraphrases) == n, "Requested %d paraphrases, but %d were generated." % (
+    assert (
+        len(paraphrases) == n
+    ), "Requested %d paraphrases, but %d were generated." % (
         n,
         len(paraphrases),
     )
@@ -274,7 +276,9 @@ class PromptOptimization:
         self.judge_action = "none"
         self.use_human_feedback = run_options["use_human_feedback"]
 
-    def evaluate_prompt(self, prompt: str, parents: tuple[Prompt] | None = None):
+    def evaluate_prompt(
+        self, prompt: str, parents: tuple[Prompt] | None = None
+    ):
         parent_histories = (
             [parent.evaluation_history for parent in parents]
             if parents is not None
@@ -282,7 +286,9 @@ class PromptOptimization:
         )
         return self.task.evaluate_validation(prompt, parent_histories)
 
-    def get_initial_prompts(self, num_initial_prompts: int, debug: bool = False):
+    def get_initial_prompts(
+        self, num_initial_prompts: int, debug: bool = False
+    ):
         # this implements the para_topk algorithm from https://github.com/beeevita/EvoPrompt
         base_prompts, base_prompts_sources = self.task.base_prompts
         if debug:
@@ -298,7 +304,9 @@ class PromptOptimization:
         # take at most half of the best prompts
         sorted_results = sorted(
             zip(evaluation_results, base_prompts, base_prompts_sources),
-            key=lambda x: x[0][0][self.task.metric_name_optimize_for],  # sort by score
+            key=lambda x: x[0][0][
+                self.task.metric_name_optimize_for
+            ],  # sort by score
             reverse=True,  # best first
         )
         sorted_results = sorted_results[: num_initial_prompts // 2]
@@ -355,7 +363,9 @@ class PromptOptimization:
                     )
                 ),
                 # having different metrics makes it difficult to plot the data, so we just log the score under the metric name and under a generic name
-                "validation/score": prompt.scores[self.task.metric_name_optimize_for],
+                "validation/score": prompt.scores[
+                    self.task.metric_name_optimize_for
+                ],
             }
             for metric, score in prompt.scores.items():
                 dict_to_log[f"validation/{metric}"] = score
@@ -386,7 +396,9 @@ class PromptOptimization:
         logger.info(
             "Prompt '%s' scores %s (Metric to optimize for is %s).",
             prompt,
-            " - ".join(f"{metric}: {score:.2f}" for metric, score in scores.items()),
+            " - ".join(
+                f"{metric}: {score:.2f}" for metric, score in scores.items()
+            ),
             self.task.metric_name_optimize_for,
         )
 
@@ -449,7 +461,10 @@ class PromptOptimization:
         # log initial population
         for i, prompt in enumerate(self.P[0]):
             self.log_prompt(
-                prompt, generation=0, update_step=i, population_size=len(self.P[0])
+                prompt,
+                generation=0,
+                update_step=i,
+                population_size=len(self.P[0]),
             )
 
         self.save_snapshot()
@@ -461,7 +476,8 @@ class PromptOptimization:
                     "all_prompts": self.all_prompts,
                     "family_tree": self.family_tree,
                     "P": [
-                        [prompt.id for prompt in population] for population in self.P
+                        [prompt.id for prompt in population]
+                        for population in self.P
                     ],
                     "T": self.family_tree,
                     "N": self.iterations_pbar.n,
@@ -628,7 +644,9 @@ class PromptOptimization:
                 editor.modified_response.splitlines(),
             )
             delta = [
-                line for line in delta if line.startswith("+") or line.startswith("-")
+                line
+                for line in delta
+                if line.startswith("+") or line.startswith("-")
             ]
             logger.info(
                 "User corrected prompt (delta):%s",
@@ -671,8 +689,8 @@ argument_group.add_argument(
 argument_group.add_argument(
     "--judge-engine",
     type=str,
-    default=None,
-    choices=LLMModel.registered_models.keys(),
+    default="none",
+    choices=["none"] + list(LLMModel.registered_models.keys()),
 )
 argument_parser.add_argument(
     "--judge-action",
