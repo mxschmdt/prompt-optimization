@@ -31,7 +31,7 @@ task = "sst2"
 # task = ["squad", "sst2", "sst5", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
 
 hf-model = [
-    "google/gemma-7b", # gemma instruct does not support system messages
+    # "google/gemma-7b-it", # gemma instruct does not support system messages
     "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
     "meta-llama/Meta-Llama-3.1-8B-Instruct",
     "mistralai/Mistral-7B-Instruct-v0.1"

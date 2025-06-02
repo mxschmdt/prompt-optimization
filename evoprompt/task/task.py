@@ -92,6 +92,7 @@ class ParentBaselineBasedStopping(EarlyStoppingMonitor):
                 for parent_history in self.parent_histories
             ]
         )
+
         self.improvement_memory.append(
             score - max(parent_values)  # compare with the best parent
         )
@@ -171,7 +172,8 @@ class EarlyStoppingStrategy(SimpleStrategy):
         }
         if parent_histories is not None:
             self.early_stopping = ParentBaselineBasedStopping(
-                parent_histories, **early_stopping_params
+                parent_histories,
+                **early_stopping_params,
             )
         else:
             self.early_stopping = MomentBasedStopping(**early_stopping_params)
@@ -395,10 +397,10 @@ class Task(metaclass=ABCMeta):
                 }
             )
             evaluation_usage += usage
-            evaluation_history.append(current_metrics)
             metric_score_optimize_for = current_metrics[
                 self.metric_name_optimize_for
             ]
+            evaluation_history.append(metric_score_optimize_for)
             if not no_early_stopping and self.evaluation_strategy.should_stop(
                 metric_score_optimize_for
             ):
