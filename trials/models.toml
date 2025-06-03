@@ -27,8 +27,7 @@ mode = [
 ]
 
 [matrix.jobs]
-task = "sst2"
-# task = ["squad", "sst2", "sst5", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
+task = ["sst2", "sst5", "mr", "cr", "asset", "subj", "agn", "trec", "sams", "squad"]
 
 hf-model = [
     "google/gemma-7b-it",
