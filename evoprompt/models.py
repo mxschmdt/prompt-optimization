@@ -456,7 +456,17 @@ class ChatModel:
         if system_message is not None:
             if isinstance(system_message, str):
                 system_message = self._get_system_message(system_message)
-            messages_for_model = [system_message] + messages_for_model
+
+            if "gemma" in self.model_name:
+                # gemma models do not support system role, see: https://ai.google.dev/gemma/docs/core/prompt-structure
+                assert messages_for_model[0]["role"] == "user"
+                messages_for_model[0]["content"] = (
+                    system_message["content"]
+                    + "\n\n"
+                    + messages_for_model[0]["content"]
+                )
+            else:
+                messages_for_model = [system_message] + messages_for_model
 
         response, usage = self._create_completion(
             messages=messages_for_model,

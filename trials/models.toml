@@ -1,6 +1,6 @@
 command_template="""\
     enroot start --rw --mount {workdir}:{workdir} vscode-server \
-    /opt/miniconda3/bin/conda run --name evoprompt --cwd {workdir} python {workdir}/main.py {mode} {**parameters}
+    /opt/miniconda3/bin/conda run --no-capture-output --name evoprompt --cwd {workdir} python {workdir}/main.py {mode} {**parameters}
 """
 
 [sbatch.parameters]
@@ -31,8 +31,8 @@ task = "sst2"
 # task = ["squad", "sst2", "sst5", "mr", "cr", "asset", "subj", "sams", "agn", "trec"]
 
 hf-model = [
-    # "google/gemma-7b-it", # gemma instruct does not support system messages
-    "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
+    "google/gemma-7b-it",
+    "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
     "meta-llama/Meta-Llama-3.1-8B-Instruct",
     "mistralai/Mistral-7B-Instruct-v0.1"
 ]
